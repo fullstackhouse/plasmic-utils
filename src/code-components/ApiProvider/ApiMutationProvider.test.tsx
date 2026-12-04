@@ -335,6 +335,33 @@ describe.sequential(ApiMutationProvider.name, () => {
     });
   });
 
+  it.each([
+    [409, "Conflict", "Someone else changed this record"],
+    [422, "Unprocessable Content", "The record is finished"],
+  ])(
+    "shows the response message in the toast when fetch fails with %i",
+    async (status, title, description) => {
+      const { toast, getResponse } = renderApiMutationProvider({
+        path: `http://localhost/${status}`,
+      });
+
+      act(() => {
+        getResponse()
+          .trigger()
+          .catch((e) => null);
+      });
+
+      await waitFor(() => {
+        expect(toast.show).toHaveBeenCalledTimes(1);
+      });
+      expect(toast.show).toHaveBeenCalledWith({
+        type: "error",
+        title,
+        description,
+      });
+    },
+  );
+
   it("if fetch fails because of an application error in transformResponse, an error is thrown during the render, and it is not caught by ApiErrorBoundary", async ({
     expect,
   }) => {
