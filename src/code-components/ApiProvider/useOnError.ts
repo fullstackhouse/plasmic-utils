@@ -8,6 +8,15 @@ import { useTrackBeforeUnload } from "./useTrackBeforeUnload";
 
 type OnError = (error: Error | undefined) => Promise<void>;
 
+/**
+ * Statuses whose response message is meant for the user, so the toast shows it
+ * instead of the generic "Server Error" text.
+ */
+const messageToastTitles: Partial<Record<number, string>> = {
+  409: "Conflict",
+  422: "Unprocessable Content",
+};
+
 export function useOnError({
   alertOnError,
   onError,
@@ -62,12 +71,14 @@ async function handleApiError(
     }
   }
 
-  if (!error.handled && error.response?.status === 422 && toast) {
+  const messageToastTitle =
+    error.response && messageToastTitles[error.response.status];
+  if (!error.handled && error.response && messageToastTitle && toast) {
     error.handled = true;
     const message = await getMessage(error.response);
     toast.show({
       type: "error",
-      title: "Unprocessable Content",
+      title: messageToastTitle,
       description: message,
     });
   }
