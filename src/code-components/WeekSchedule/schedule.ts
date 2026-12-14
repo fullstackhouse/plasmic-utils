@@ -2,6 +2,8 @@ export const DAY_MINUTES = 24 * 60;
 
 export interface ScheduleBlock {
   id: string;
+  /** Human-readable activity name used by accessibility labels. */
+  label?: string;
   date: string;
   startMinutes: number;
   /** Minutes from midnight on date; values above 1440 cross midnight. */
@@ -24,13 +26,20 @@ export interface ScheduleSegment {
 }
 
 export function dayNumber(date: string): number {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  if (
+    typeof date !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)?$/.test(
+      date,
+    ) ||
+    (date.length > 10 && !Number.isFinite(Date.parse(date)))
+  ) {
     throw new Error(`Invalid schedule date: ${date}`);
   }
-  const timestamp = Date.parse(`${date}T00:00:00Z`);
+  const calendarDate = date.slice(0, 10);
+  const timestamp = Date.parse(`${calendarDate}T00:00:00Z`);
   if (
     !Number.isFinite(timestamp) ||
-    new Date(timestamp).toISOString().slice(0, 10) !== date
+    new Date(timestamp).toISOString().slice(0, 10) !== calendarDate
   ) {
     throw new Error(`Invalid schedule date: ${date}`);
   }

@@ -9,6 +9,20 @@ import {
 } from "./schedule";
 
 describe("week schedule calculations", () => {
+  it("uses the written date of ISO date-times without timezone conversion", () => {
+    for (const date of [
+      "2026-01-05T00:00:00",
+      "2026-01-05T00:00:00.000Z",
+      "2026-01-05T00:00:00+05:30",
+      "2026-01-05T23:00:00-08:00",
+    ]) {
+      expect(dayNumber(date)).toBe(dayNumber("2026-01-05"));
+    }
+    expect(() => dayNumber("2026-02-30T00:00:00")).toThrow(/date/);
+    expect(() => dayNumber("2026-01-05T25:00:00")).toThrow(/date/);
+    expect(() => dayNumber("2026-01-05invalid")).toThrow(/date/);
+  });
+
   it("renders an overnight block on both dates, including across a year boundary", () => {
     const blocks = [
       { id: "a", date: "2026-12-31", startMinutes: 1380, endMinutes: 1500 },

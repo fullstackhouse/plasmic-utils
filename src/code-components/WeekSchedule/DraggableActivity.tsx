@@ -2,9 +2,11 @@ import { useDraggable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { CSSProperties, createContext, ReactNode, useContext } from "react";
 import { MemoDataProvider } from "../MemoDataProvider/MemoDataProvider";
+import styles from "./WeekScheduleGrid.module.css";
 
 export const WeekScheduleDragContext = createContext<{
   disabled: boolean;
+  hasDropPreview: boolean;
 } | null>(null);
 
 export interface DraggableActivityProps {
@@ -36,7 +38,11 @@ export function DraggableActivity({
   return (
     <div
       ref={setNodeRef}
-      className={className}
+      className={[styles.activity, className].join(" ")}
+      data-dragging={isDragging || undefined}
+      data-preview-hidden={
+        (isDragging && schedule?.hasDropPreview) || undefined
+      }
       {...attributes}
       {...listeners}
       style={{

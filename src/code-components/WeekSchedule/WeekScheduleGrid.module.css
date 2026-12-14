@@ -14,16 +14,33 @@
   gap: 12px;
 }
 
+.root[data-activities-position="right"] .sidebar {
+  position: sticky;
+  top: 12px;
+  align-self: flex-start;
+}
+
+.activity[data-dragging] {
+  position: relative;
+  z-index: 4;
+}
+
 .calendar {
   --time-column-width: 64px;
 
   flex: 1;
   min-width: 0;
-  overflow: hidden;
+  overflow: clip;
   border: 1px solid var(--week-schedule-grid-line, #004d9b);
   border-radius: 6px;
   background: var(--week-schedule-grid-background, #003366);
   color: #fff;
+}
+
+.headers {
+  position: sticky;
+  top: 0;
+  z-index: 2;
 }
 
 .headerRow,
@@ -59,6 +76,7 @@
 
 .timeline {
   position: relative;
+  isolation: isolate;
 }
 
 .dayColumn {
@@ -71,14 +89,17 @@
 
 .timeLabel {
   position: absolute;
+  box-sizing: border-box;
   width: 100%;
   padding-right: 8px;
   color: #d3e6fa;
   text-align: right;
   white-space: nowrap;
+  transform: translateY(-50%);
 }
 
 .block {
+  box-sizing: border-box;
   height: 100%;
   overflow: hidden;
   border-radius: 3px;
@@ -92,16 +113,70 @@
   cursor: default;
 }
 
+.block[data-read-only] {
+  position: relative;
+}
+
+.block[data-read-only]::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background-image: linear-gradient(
+      135deg,
+      var(--week-schedule-read-only-corner-color, #8ca9ff) 50%,
+      transparent 50%
+    ),
+    linear-gradient(
+      225deg,
+      var(--week-schedule-read-only-corner-color, #8ca9ff) 50%,
+      transparent 50%
+    ),
+    linear-gradient(
+      45deg,
+      var(--week-schedule-read-only-corner-color, #8ca9ff) 50%,
+      transparent 50%
+    ),
+    linear-gradient(
+      315deg,
+      var(--week-schedule-read-only-corner-color, #8ca9ff) 50%,
+      transparent 50%
+    );
+  background-position:
+    top left,
+    top right,
+    bottom left,
+    bottom right;
+  background-repeat: no-repeat;
+  background-size: 8px 8px;
+  content: "";
+  pointer-events: none;
+}
+
 .segment {
   position: absolute;
   z-index: 1;
   box-sizing: border-box;
-  padding: 1px;
+  padding: 0 1px;
 }
 
-.segment[data-dragging],
-.segment[data-resizing] {
-  z-index: 3;
+.segment[data-dragging] .block {
+  outline: 1px solid var(--week-schedule-block-border-color, #fff);
+  outline-offset: -1px;
+}
+
+.activity[data-preview-hidden],
+.segment[data-preview-hidden] {
+  visibility: hidden;
+}
+
+.dropPreview {
+  position: absolute;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--week-schedule-preview-color, #fff);
+  border-radius: 3px;
+  background: var(--week-schedule-preview-background, #ffffff26);
+  pointer-events: none;
 }
 
 .segment .handle {

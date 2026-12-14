@@ -3,6 +3,7 @@ import {
   CollisionDetection,
   DndContext,
   DragEndEvent,
+  DragMoveEvent,
   KeyboardCoordinateGetter,
   KeyboardSensor,
   PointerSensor,
@@ -57,8 +58,9 @@ export interface WeekScheduleData {
 }
 
 export interface WeekScheduleGridProps {
-  startDate: string;
+  startDate?: string | null;
   blocks?: ScheduleBlock[];
+  dropDurationMinutes?: number;
   stepMinutes?: number;
   slotHeight?: number;
   timeLabelIntervalMinutes?: number;
@@ -113,6 +115,17 @@ function isPointerEvent(event: Event): event is globalThis.PointerEvent {
   return "clientX" in event && "clientY" in event;
 }
 
+function segmentHorizontalStyle(segment: ScheduleSegment): CSSProperties {
+  const left = (segment.dayIndex / 7) * 100;
+  const width = 100 / 7;
+  if (!segment.lane) return { left: `${left}%`, width: `${width}%` };
+  const offset = `min(calc(var(--week-schedule-overlap-offset, 16px) * ${segment.lane}), ${(40 / 7) * (segment.lane / Math.max(1, segment.lanes - 1))}%)`;
+  return {
+    left: `calc(${left}% + ${offset})`,
+    width: `calc(${width}% - ${offset})`,
+  };
+}
+
 function Timeline({
   gridId,
   gridRef,
@@ -155,6 +168,7 @@ function BlockSegment({
   scheduleData,
   blockSlot,
   onChangeBlock,
+  hasDropPreview,
 }: {
   segment: ScheduleSegment;
   height: number;
@@ -164,8 +178,10 @@ function BlockSegment({
   scheduleData: WeekScheduleData;
   blockSlot: ReactNode;
   onChangeBlock?: (change: ScheduleChange) => void;
+  hasDropPreview: boolean;
 }) {
   const { block } = segment;
+  const blockLabel = block.label?.trim() || block.id;
   const [preview, setPreview] = useState<{
     edge: "start" | "end";
     change: ScheduleChange;
@@ -307,7 +323,7 @@ function BlockSegment({
     <div
       role="spinbutton"
       tabIndex={0}
-      aria-label={`Resize ${edge} of block ${block.id}`}
+      aria-label={`Resize ${edge} of block ${block.label?.trim() || block.id}`}
       aria-valuemin={edge === "end" ? minEnd : undefined}
       aria-valuemax={edge === "start" ? maxStart : undefined}
       aria-valuenow={edge === "start" ? previewStart : previewEnd}
@@ -327,11 +343,12 @@ function BlockSegment({
       className={styles.segment}
       data-dragging={isDragging || undefined}
       data-resizing={preview != null || undefined}
+      data-preview-hidden={(isDragging && hasDropPreview) || undefined}
       style={{
         top: `${(Math.min(DAY_MINUTES, shownStart) / DAY_MINUTES) * 100}%`,
         height: `${(Math.max(0, shownEnd - shownStart) / DAY_MINUTES) * 100}%`,
-        left: `${((segment.dayIndex + segment.lane / segment.lanes) / 7) * 100}%`,
-        width: `${(1 / segment.lanes / 7) * 100}%`,
+        ...segmentHorizontalStyle(segment),
+        zIndex: isDragging || preview ? segment.lanes + 1 : segment.lane + 1,
         transform: CSS.Translate.toString(transform),
       }}
     >
@@ -345,11 +362,12 @@ function BlockSegment({
           {...listeners}
           aria-label={
             isDisabled
-              ? `Block ${block.id} (non-editable)`
-              : `Move block ${block.id}`
+              ? `Block ${blockLabel} (non-editable)`
+              : `Move block ${blockLabel}`
           }
           className={styles.block}
           data-disabled={isDisabled || undefined}
+          data-read-only={block.editable === false || undefined}
         >
           {blockSlot ?? block.id}
         </div>
@@ -360,9 +378,58 @@ function BlockSegment({
   );
 }
 
-export function WeekScheduleGrid({
-  startDate,
-  blocks = emptyBlocks,
+export function WeekScheduleGrid(props: WeekScheduleGridProps) {
+  const normalizedStartDate = normalizeDate(props.startDate);
+  return (
+    <WeekScheduleGridContent
+      {...props}
+      startDate={normalizedStartDate ?? undefined}
+    />
+  );
+}
+
+function normalizeDate(value?: string | Date | null): string | null {
+  if (value instanceof Date) {
+    if (!Number.isFinite(value.getTime())) return null;
+    return [
+      value.getFullYear(),
+      String(value.getMonth() + 1).padStart(2, "0"),
+      String(value.getDate()).padStart(2, "0"),
+    ].join("-");
+  }
+
+  if (typeof value !== "string" || !value) return null;
+  try {
+    dayNumber(value);
+    return value.slice(0, 10);
+  } catch {
+    return null;
+  }
+}
+
+function isValidScheduleBlock(value: unknown): value is ScheduleBlock {
+  if (!value || typeof value !== "object") return false;
+  const block = value as Partial<ScheduleBlock>;
+  return (
+    typeof block.id === "string" &&
+    block.id.trim().length > 0 &&
+    (block.label === undefined || typeof block.label === "string") &&
+    normalizeDate(block.date) !== null &&
+    Number.isInteger(block.startMinutes) &&
+    (block.startMinutes as number) >= 0 &&
+    (block.startMinutes as number) < DAY_MINUTES &&
+    Number.isInteger(block.endMinutes) &&
+    (block.endMinutes as number) > (block.startMinutes as number) &&
+    (block.editable === undefined || typeof block.editable === "boolean") &&
+    (block.countsTowardTotal === undefined ||
+      typeof block.countsTowardTotal === "boolean")
+  );
+}
+
+function WeekScheduleGridContent({
+  startDate: inputStartDate,
+  blocks: inputBlocks = emptyBlocks,
+  dropDurationMinutes = 120,
   stepMinutes = 15,
   slotHeight = 24,
   timeLabelIntervalMinutes = 60,
@@ -386,8 +453,37 @@ export function WeekScheduleGrid({
   onChangeBlock,
   className,
   style,
-}: WeekScheduleGridProps) {
-  validateSchedule(startDate, blocks, stepMinutes);
+}: Omit<WeekScheduleGridProps, "startDate"> & { startDate?: string }) {
+  const hasStartDate = !!inputStartDate;
+  // A private fallback date keeps the calendar layout renderable while Plasmic
+  // data is loading. It is never exposed as the schedule's actual start date.
+  const calculationStartDate = inputStartDate ?? "1970-01-05";
+  const startDate = inputStartDate ?? "";
+  const blocks = useMemo(() => {
+    const source = Array.isArray(inputBlocks) ? inputBlocks : emptyBlocks;
+    const seenIds = new Set<string>();
+    return source.flatMap((item) => {
+      if (!isValidScheduleBlock(item)) {
+        console.warn(
+          "[WeekScheduleGrid] Skipping invalid schedule block",
+          item,
+        );
+        return [];
+      }
+      if (seenIds.has(item.id)) {
+        console.warn(
+          `[WeekScheduleGrid] Skipping duplicate schedule block id: ${item.id}`,
+        );
+        return [];
+      }
+      seenIds.add(item.id);
+      return [{ ...item, date: normalizeDate(item.date)! }];
+    });
+  }, [inputBlocks]);
+  validateSchedule(calculationStartDate, blocks, stepMinutes);
+  if (!Number.isInteger(dropDurationMinutes) || dropDurationMinutes <= 0) {
+    throw new Error("dropDurationMinutes must be a positive whole number");
+  }
   if (!Number.isFinite(slotHeight) || slotHeight <= 0)
     throw new Error("slotHeight must be positive");
   if (
@@ -403,15 +499,18 @@ export function WeekScheduleGrid({
     throw new Error('timeFormat must be "12h" or "24h"');
   const canvas = !!usePlasmicCanvasContext();
   const isDisabled = disabled || canvas;
-  const firstDay = dayNumber(startDate);
+  const firstDay = dayNumber(calculationStartDate);
   const segments = useMemo(
-    () => makeSegments(startDate, blocks),
-    [startDate, blocks],
+    () => (hasStartDate ? makeSegments(calculationStartDate, blocks) : []),
+    [hasStartDate, calculationStartDate, blocks],
   );
   const dailyTotals = useMemo(() => getDailyTotals(segments), [segments]);
   const dates = useMemo(
-    () => Array.from({ length: 7 }, (_, index) => formatDay(firstDay + index)),
-    [firstDay],
+    () =>
+      hasStartDate
+        ? Array.from({ length: 7 }, (_, index) => formatDay(firstDay + index))
+        : Array<string>(7).fill(""),
+    [hasStartDate, firstDay],
   );
   const scheduleData = useMemo<WeekScheduleData>(
     () => ({
@@ -427,7 +526,28 @@ export function WeekScheduleGrid({
   const gridRef = useRef<HTMLDivElement | null>(null);
   const gridId = useId();
   const height = (DAY_MINUTES / stepMinutes) * slotHeight;
-  const settings = useMemo(() => ({ disabled: isDisabled }), [isDisabled]);
+  const [dropPreview, setDropPreview] = useState<{
+    block: ScheduleBlock;
+    replacingId?: string;
+  } | null>(null);
+  const previewSegments = useMemo(() => {
+    if (!hasStartDate || !dropPreview) return [];
+
+    const previewBlocks = dropPreview.replacingId
+      ? blocks.map((item) =>
+          item.id === dropPreview.replacingId ? dropPreview.block : item,
+        )
+      : [...blocks, dropPreview.block];
+
+    return makeSegments(startDate, previewBlocks).filter(
+      (item) => item.block === dropPreview.block,
+    );
+  }, [hasStartDate, blocks, dropPreview, startDate]);
+  const hasDropPreview = previewSegments.length > 0;
+  const settings = useMemo(
+    () => ({ disabled: isDisabled, hasDropPreview }),
+    [isDisabled, hasDropPreview],
+  );
 
   const keyboardCoordinates: KeyboardCoordinateGetter = (
     event,
@@ -462,7 +582,8 @@ export function WeekScheduleGrid({
     useSensor(KeyboardSensor, { coordinateGetter: keyboardCoordinates }),
   );
 
-  function handleDragEnd(event: DragEndEvent) {
+  function getDragPlacement(event: DragMoveEvent) {
+    if (!hasStartDate) return;
     const rect = gridRef.current?.getBoundingClientRect();
     const initial = event.active.rect.current.initial;
     if (!event.over || !rect || !initial || rect.width <= 0 || rect.height <= 0)
@@ -488,12 +609,15 @@ export function WeekScheduleGrid({
       payload?.kind === "activity" &&
       typeof payload.activityTypeId === "string"
     ) {
-      onDropActivity?.({
-        activityTypeId: payload.activityTypeId,
-        date: formatDay(day),
-        startMinutes: minute,
-        endMinutes: minute + 120,
-      });
+      return {
+        kind: "activity" as const,
+        change: {
+          activityTypeId: payload.activityTypeId,
+          date: formatDay(day),
+          startMinutes: minute,
+          endMinutes: minute + dropDurationMinutes,
+        },
+      };
     } else if (
       payload?.kind === "block" &&
       typeof payload.id === "string" &&
@@ -516,11 +640,43 @@ export function WeekScheduleGrid({
         payload.offsetMinutes + pointerOffset,
         stepMinutes,
       );
+      return { kind: "block" as const, change };
+    }
+  }
+
+  function handleDragMove(event: DragMoveEvent) {
+    const placement = getDragPlacement(event);
+    if (!placement) {
+      setDropPreview(null);
+    } else {
+      setDropPreview({
+        block: {
+          ...placement.change,
+          id:
+            placement.kind === "block"
+              ? placement.change.id
+              : `preview:${gridId}`,
+        },
+        replacingId:
+          placement.kind === "block" ? placement.change.id : undefined,
+      });
+    }
+  }
+
+  function handleDragEnd(event: DragEndEvent) {
+    const placement = getDragPlacement(event);
+    setDropPreview(null);
+    if (placement?.kind === "activity") {
+      onDropActivity?.(placement.change);
+    } else if (placement?.kind === "block") {
+      const current = blocks.find((item) => item.id === placement.change.id);
       if (
-        change.date !== current.date ||
-        change.startMinutes !== current.startMinutes
-      )
-        onChangeBlock?.(change);
+        current &&
+        (placement.change.date !== current.date ||
+          placement.change.startMinutes !== current.startMinutes)
+      ) {
+        onChangeBlock?.(placement.change);
+      }
     }
   }
 
@@ -534,7 +690,7 @@ export function WeekScheduleGrid({
       {dates.map((date, index) => {
         return (
           <MemoDataProvider
-            key={date}
+            key={`${date || "empty"}-${index}`}
             name={contextName}
             data={{ ...scheduleData, date, dayIndex: index }}
             deps={[scheduleData, date, index]}
@@ -551,6 +707,9 @@ export function WeekScheduleGrid({
       id={gridId}
       sensors={sensors}
       collisionDetection={collisionDetection}
+      onDragMove={handleDragMove}
+      onDragOver={handleDragMove}
+      onDragCancel={() => setDropPreview(null)}
       onDragEnd={handleDragEnd}
     >
       <WeekScheduleDragContext.Provider value={settings}>
@@ -569,23 +728,26 @@ export function WeekScheduleGrid({
               {activities}
             </div>
             <div className={styles.calendar}>
-              {headerRow(dayHeader, (date) => date)}
-              {rotationHeader != null &&
-                headerRow(
-                  rotationHeader,
-                  () => null,
-                  rotationLabel ?? "Rotation",
-                )}
-              {statusHeader != null &&
-                headerRow(statusHeader, () => null, statusLabel ?? "Status")}
+              <div className={styles.headers}>
+                {headerRow(dayHeader, (date) => date)}
+                {rotationHeader != null &&
+                  headerRow(
+                    rotationHeader,
+                    () => null,
+                    rotationLabel ?? "Rotation",
+                  )}
+                {statusHeader != null &&
+                  headerRow(statusHeader, () => null, statusLabel ?? "Status")}
+              </div>
               <div className={styles.body}>
                 <div className={styles.timeColumn} style={{ height }}>
                   {Array.from(
                     {
-                      length: Math.ceil(DAY_MINUTES / timeLabelIntervalMinutes),
+                      length:
+                        Math.ceil(DAY_MINUTES / timeLabelIntervalMinutes) - 1,
                     },
                     (_, index) => {
-                      const minutes = index * timeLabelIntervalMinutes;
+                      const minutes = (index + 1) * timeLabelIntervalMinutes;
                       const formattedTime = formatTimeLabel(
                         minutes,
                         timeFormat,
@@ -647,7 +809,27 @@ export function WeekScheduleGrid({
                         scheduleData={scheduleData}
                         blockSlot={block}
                         onChangeBlock={onChangeBlock}
+                        hasDropPreview={hasDropPreview}
                       />
+                    ))}
+                    {previewSegments.map((segment) => (
+                      <div
+                        key={segment.date}
+                        className={styles.dropPreview}
+                        data-schedule-preview=""
+                        data-date={segment.date}
+                        data-start-minutes={segment.startMinutes}
+                        data-end-minutes={segment.endMinutes}
+                        aria-hidden="true"
+                        style={{
+                          ...segmentHorizontalStyle(segment),
+                          top: `${(segment.startMinutes / DAY_MINUTES) * 100}%`,
+                          height: `${((segment.endMinutes - segment.startMinutes) / DAY_MINUTES) * 100}%`,
+                          zIndex: segments.length + 2,
+                        }}
+                      >
+                        {formatTimeLabel(segment.startMinutes, timeFormat)}
+                      </div>
                     ))}
                   </Timeline>
                 </div>

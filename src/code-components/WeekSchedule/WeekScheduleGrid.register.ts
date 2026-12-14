@@ -14,12 +14,19 @@ export function registerWeekScheduleGrid(
       startDate: {
         type: "string",
         defaultValue: "2026-01-05",
-        description: "First visible date, YYYY-MM-DD.",
+        description:
+          "First visible date, YYYY-MM-DD or an ISO date-time. Uses the written date without timezone conversion. The calendar remains empty until a valid date is supplied.",
       },
       blocks: {
         type: "array",
         description:
-          "Blocks with id, date (YYYY-MM-DD), startMinutes and endMinutes. Set editable to false to prevent moving and resizing, or countsTowardTotal to false to exclude from totals. endMinutes may exceed 1440 for overnight blocks.",
+          "Blocks with id, date (YYYY-MM-DD or ISO date-time), startMinutes and endMinutes. Optional label supplies the human-readable activity name used by accessibility labels. Invalid blocks are skipped. Set editable to false to prevent moving and resizing, or countsTowardTotal to false to exclude from totals. endMinutes may exceed 1440 for overnight blocks.",
+      },
+      dropDurationMinutes: {
+        type: "number",
+        defaultValue: 120,
+        description:
+          "Default duration in minutes when an activity is dropped onto the calendar.",
       },
       stepMinutes: {
         type: "number",
@@ -111,7 +118,7 @@ export function registerWeekScheduleGrid(
         type: "eventHandler",
         argTypes: [{ name: "change", type: "object" }],
         description:
-          "Called with activityTypeId, date, startMinutes and endMinutes (two hours after start); update data after saving.",
+          "Called with activityTypeId, date, startMinutes and endMinutes (dropDurationMinutes after start); update data after saving.",
       },
       onChangeBlock: {
         type: "eventHandler",
