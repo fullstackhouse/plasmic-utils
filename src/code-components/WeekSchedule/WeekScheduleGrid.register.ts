@@ -1,0 +1,127 @@
+import type { PlasmicLoader } from "../../plasmic";
+import { WeekScheduleGrid } from "./WeekScheduleGrid";
+
+export function registerWeekScheduleGrid(
+  plasmic: PlasmicLoader,
+  modulePath = "@myevaluations/myevals-plasmic-utils/dist",
+) {
+  plasmic.registerComponent(WeekScheduleGrid, {
+    name: "WeekScheduleGrid",
+    description:
+      "Controlled seven-day schedule. Edit the blocks and headers in slots; handle drop and change events to save changes.",
+    importPath: modulePath + "/code-components/WeekSchedule/WeekScheduleGrid",
+    props: {
+      startDate: {
+        type: "string",
+        defaultValue: "2026-01-05",
+        description: "First visible date, YYYY-MM-DD.",
+      },
+      blocks: {
+        type: "array",
+        description:
+          "Blocks with id, date (YYYY-MM-DD), startMinutes and endMinutes. Set editable to false to prevent moving and resizing, or countsTowardTotal to false to exclude from totals. endMinutes may exceed 1440 for overnight blocks.",
+      },
+      stepMinutes: {
+        type: "number",
+        defaultValue: 15,
+        description: "A positive whole-number divisor of 1440.",
+      },
+      slotHeight: {
+        type: "number",
+        defaultValue: 24,
+        description: "Height in pixels of one time step.",
+      },
+      timeLabelIntervalMinutes: {
+        type: "number",
+        defaultValue: 60,
+        description:
+          "Minutes between time labels, independent of drag snapping. Set to 120 for two-hour labels.",
+      },
+      timeFormat: {
+        type: "choice",
+        options: ["12h", "24h"],
+        defaultValue: "24h",
+      },
+      disabled: { type: "boolean", defaultValue: false },
+      contextName: {
+        type: "string",
+        defaultValue: "weekSchedule",
+        advanced: true,
+        description:
+          "Provided data includes startDate, dates, blocks, dailyTotals, weekTotalMinutes and disabled; individual slots add day or block data.",
+      },
+      activitiesPosition: {
+        type: "choice",
+        options: ["top", "right"],
+        defaultValue: "top",
+        description:
+          "Position of the Hours and Activities slots relative to the calendar.",
+      },
+      hours: {
+        type: "slot",
+        description:
+          "Design the Hours, Save, and Violations section here. Bind actions to your APIs; weekSchedule.weekTotalMinutes is available.",
+      },
+      activities: {
+        type: "slot",
+        description:
+          "Design the Activities section and legend here. Place DraggableActivity components inside this slot.",
+      },
+      dayHeader: {
+        type: "slot",
+        description: "Repeated per day; data includes date and dayIndex.",
+      },
+      rotationLabel: {
+        type: "slot",
+        description: "Optional label for the Rotation row.",
+      },
+      rotationHeader: {
+        type: "slot",
+        description: "Repeated per day; data includes date and dayIndex.",
+      },
+      statusLabel: {
+        type: "slot",
+        description: "Optional label for the Status row.",
+      },
+      statusHeader: {
+        type: "slot",
+        description: "Repeated per day; data includes date and dayIndex.",
+      },
+      timeLabel: {
+        type: "slot",
+        description:
+          "Optional design repeated for each time label; data includes timeMinutes and formattedTime.",
+      },
+      block: {
+        type: "slot",
+        description:
+          "Repeated per visible block segment; data includes block, segment and isDragging.",
+      },
+      dailyTotal: {
+        type: "slot",
+        description:
+          "Optional design repeated once per day; data includes date, dayIndex and totalMinutes.",
+      },
+      totalLabel: {
+        type: "slot",
+        description: "Optional label for the daily totals row.",
+      },
+      total: { type: "slot", description: "Content below the calendar." },
+      onDropActivity: {
+        type: "eventHandler",
+        argTypes: [{ name: "change", type: "object" }],
+        description:
+          "Called with activityTypeId, date, startMinutes and endMinutes (two hours after start); update data after saving.",
+      },
+      onChangeBlock: {
+        type: "eventHandler",
+        argTypes: [{ name: "change", type: "object" }],
+        description:
+          "Called with id, date, startMinutes and endMinutes after a move or resize.",
+      },
+      className: { type: "class" },
+      style: { type: "object", advanced: true },
+    },
+    providesData: true,
+  });
+}

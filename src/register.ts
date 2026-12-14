@@ -39,6 +39,8 @@ import { registerStateProvider } from "./code-components/StateProvider/StateProv
 import { registerTextLinkOrButton } from "./code-components/TextLinkOrButton/TextLinkOrButton.register";
 import { registerTimeoutProvider } from "./code-components/TimeoutProvider/TimeoutProvider.register";
 import { registerVirtualScrollList } from "./code-components/VirtualScroll/VirtualScroll.register";
+import { registerDraggableActivity } from "./code-components/WeekSchedule/DraggableActivity.register";
+import { registerWeekScheduleGrid } from "./code-components/WeekSchedule/WeekScheduleGrid.register";
 import { registerDayjs } from "./custom-functions/dayjs.register";
 import { registerParseDateWithoutTimeZone } from "./custom-functions/parseDateWithoutTimeZone.register";
 import { registerWaitFor } from "./custom-functions/waitFor.register";
@@ -126,4 +128,6 @@ export function registerPlasmicUtils(
   registerDOMEventListener(plasmic, modulePath);
   registerZod(plasmic, modulePath);
   registerVirtualScrollList(plasmic, modulePath);
+  registerDraggableActivity(plasmic, modulePath);
+  registerWeekScheduleGrid(plasmic, modulePath);
 }

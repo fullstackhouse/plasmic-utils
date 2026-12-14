@@ -1,0 +1,177 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.root[data-activities-position="right"] {
+  flex-direction: row-reverse;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.calendar {
+  --time-column-width: 64px;
+
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--week-schedule-grid-line, #004d9b);
+  border-radius: 6px;
+  background: var(--week-schedule-grid-background, #003366);
+  color: #fff;
+}
+
+.headerRow,
+.totalRow {
+  display: grid;
+  grid-template-columns: var(--time-column-width) repeat(7, minmax(0, 1fr));
+  background: var(--week-schedule-header-label-background, #003f7e);
+}
+
+.headerCell {
+  min-width: 0;
+  border-left: 1px solid var(--week-schedule-grid-line, #004d9b);
+}
+
+.timeColumn,
+.timeline {
+  background-color: var(--week-schedule-grid-background, #003366);
+}
+
+.body {
+  display: flex;
+}
+
+.timeColumn {
+  position: relative;
+  flex: 0 0 var(--time-column-width);
+}
+
+.timelineContainer {
+  flex: 1;
+  min-width: 0;
+}
+
+.timeline {
+  position: relative;
+}
+
+.dayColumn {
+  position: absolute;
+  box-sizing: border-box;
+  width: calc(100% / 7);
+  height: 100%;
+  border-left: 1px solid var(--week-schedule-grid-line, #004d9b);
+}
+
+.timeLabel {
+  position: absolute;
+  width: 100%;
+  padding-right: 8px;
+  color: #d3e6fa;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.block {
+  height: 100%;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--week-schedule-block-background, #004d9b);
+  color: #fff;
+  cursor: grab;
+  touch-action: none;
+}
+
+.block[data-disabled] {
+  cursor: default;
+}
+
+.segment {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  padding: 1px;
+}
+
+.segment[data-dragging],
+.segment[data-resizing] {
+  z-index: 3;
+}
+
+.segment .handle {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  height: min(12px, 35%);
+  cursor: ns-resize;
+  touch-action: none;
+  opacity: 0;
+}
+
+.handle::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  max-width: 70%;
+  height: 3px;
+  border-radius: 2px;
+  background: white;
+  box-shadow: 0 0 2px #0009;
+  content: "";
+  transform: translate(-50%, -50%);
+}
+
+.startHandle {
+  top: -3px;
+}
+
+.endHandle {
+  bottom: -3px;
+}
+
+.segment:hover .handle,
+.segment:focus-within .handle,
+.segment[data-dragging] .handle,
+.segment[data-resizing] .handle {
+  opacity: 1;
+}
+
+.handle:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -2px;
+}
+
+.totalRow {
+  border-top: 1px solid var(--week-schedule-grid-line, #004d9b);
+}
+
+.headerLabel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.totalLabel,
+.totalCell {
+  min-width: 0;
+  padding: 8px 4px;
+  text-align: center;
+}
+
+.totalCell {
+  border-left: 1px solid var(--week-schedule-grid-line, #004d9b);
+}
+
+@media (hover: none) {
+  .segment .handle {
+    opacity: 1;
+  }
+}

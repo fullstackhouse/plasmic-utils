@@ -1,0 +1,134 @@
+import { describe, expect, it } from "vitest";
+import {
+  dayNumber,
+  getDailyTotals,
+  makeSegments,
+  moveBlock,
+  ScheduleBlock,
+  validateSchedule,
+} from "./schedule";
+
+describe("week schedule calculations", () => {
+  it("renders an overnight block on both dates, including across a year boundary", () => {
+    const blocks = [
+      { id: "a", date: "2026-12-31", startMinutes: 1380, endMinutes: 1500 },
+    ];
+    const segments = makeSegments("2026-12-28", blocks);
+    expect(
+      segments.map(
+        ({ date, startMinutes, endMinutes, offsetMinutes, isLast }) => ({
+          date,
+          startMinutes,
+          endMinutes,
+          offsetMinutes,
+          isLast,
+        }),
+      ),
+    ).toEqual([
+      {
+        date: "2026-12-31",
+        startMinutes: 1380,
+        endMinutes: 1440,
+        offsetMinutes: 0,
+        isLast: false,
+      },
+      {
+        date: "2027-01-01",
+        startMinutes: 0,
+        endMinutes: 60,
+        offsetMinutes: 60,
+        isLast: true,
+      },
+    ]);
+  });
+
+  it("allocates separate lanes to overlaps and reuses them for later blocks", () => {
+    const segments = makeSegments("2026-01-05", [
+      { id: "a", date: "2026-01-05", startMinutes: 60, endMinutes: 120 },
+      { id: "b", date: "2026-01-05", startMinutes: 90, endMinutes: 150 },
+      { id: "c", date: "2026-01-05", startMinutes: 150, endMinutes: 180 },
+    ]);
+    expect(segments.map(({ lane, lanes }) => [lane, lanes])).toEqual([
+      [0, 2],
+      [1, 2],
+      [0, 1],
+    ]);
+  });
+
+  it("calculates daily totals for overlaps, overnight blocks, exclusions, and week boundaries", () => {
+    const segments = makeSegments("2026-01-05", [
+      {
+        id: "before",
+        date: "2026-01-04",
+        startMinutes: 1380,
+        endMinutes: 1500,
+      },
+      { id: "overlap", date: "2026-01-05", startMinutes: 30, endMinutes: 90 },
+      {
+        id: "overnight",
+        date: "2026-01-05",
+        startMinutes: 1410,
+        endMinutes: 1470,
+      },
+      {
+        id: "excluded",
+        date: "2026-01-05",
+        startMinutes: 120,
+        endMinutes: 180,
+        countsTowardTotal: false,
+      },
+      { id: "after", date: "2026-01-11", startMinutes: 1410, endMinutes: 1530 },
+    ]);
+    expect(getDailyTotals(segments)).toEqual([150, 30, 0, 0, 0, 0, 30]);
+  });
+
+  it("moves an overnight segment while preserving the original duration", () => {
+    const block = {
+      id: "a",
+      date: "2026-12-31",
+      startMinutes: 1380,
+      endMinutes: 1500,
+    };
+    expect(moveBlock(block, dayNumber("2027-01-02"), 30, 60, 30)).toEqual({
+      id: "a",
+      date: "2027-01-01",
+      startMinutes: 1410,
+      endMinutes: 1530,
+    });
+  });
+
+  it("snaps a moved overnight block even when its original start was off-step", () => {
+    const block = {
+      id: "a",
+      date: "2026-01-05",
+      startMinutes: 1385,
+      endMinutes: 1505,
+    };
+    expect(moveBlock(block, dayNumber("2026-01-07"), 30, 55, 30)).toEqual({
+      id: "a",
+      date: "2026-01-06",
+      startMinutes: 1410,
+      endMinutes: 1530,
+    });
+  });
+
+  it("rejects invalid dates, steps, and duplicate ids", () => {
+    expect(() => validateSchedule("2026-02-30", [], 30)).toThrow(/date/);
+    expect(() => validateSchedule("2026-01-05", [], 17)).toThrow(/stepMinutes/);
+    const block = {
+      id: "a",
+      date: "2026-01-05",
+      startMinutes: 0,
+      endMinutes: 60,
+    };
+    expect(() => validateSchedule("2026-01-05", [block, block], 30)).toThrow(
+      /unique/,
+    );
+    const invalidBlock: ScheduleBlock = JSON.parse(
+      '{"id":"a","date":"2026-01-05","startMinutes":0,"endMinutes":60,"countsTowardTotal":"false"}',
+    );
+    expect(() => validateSchedule("2026-01-05", [invalidBlock], 30)).toThrow(
+      /countsTowardTotal/,
+    );
+  });
+});
