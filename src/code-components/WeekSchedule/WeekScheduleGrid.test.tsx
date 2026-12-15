@@ -20,6 +20,14 @@ vi.mock("@plasmicapp/react-web/lib/host", async (importOriginal) => ({
 }));
 
 const originalRect = HTMLElement.prototype.getBoundingClientRect;
+const originalScrollingElement = Object.getOwnPropertyDescriptor(
+  document,
+  "scrollingElement",
+);
+const originalScrollBy = Object.getOwnPropertyDescriptor(
+  document.documentElement,
+  "scrollBy",
+);
 
 function rectangle(
   left: number,
@@ -59,6 +67,26 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   HTMLElement.prototype.getBoundingClientRect = originalRect;
+  document.documentElement.scrollLeft = 0;
+  document.documentElement.scrollTop = 0;
+  if (originalScrollBy) {
+    Object.defineProperty(
+      document.documentElement,
+      "scrollBy",
+      originalScrollBy,
+    );
+  } else {
+    Reflect.deleteProperty(document.documentElement, "scrollBy");
+  }
+  if (originalScrollingElement) {
+    Object.defineProperty(
+      document,
+      "scrollingElement",
+      originalScrollingElement,
+    );
+  } else {
+    Reflect.deleteProperty(document, "scrollingElement");
+  }
   vi.unstubAllGlobals();
   canvas.active = false;
 });
@@ -68,6 +96,16 @@ function BlockContent() {
   return (
     <span>
       {data.block.id}:{data.segment.date}
+    </span>
+  );
+}
+
+function BlockDesign() {
+  const data = useDataEnv()?.weekSchedule;
+  return (
+    <span style={{ backgroundColor: data.block.activityColor }}>
+      {data.block.activityTypeId}:{data.segment.date}:{data.block.startMinutes}-
+      {data.block.endMinutes}
     </span>
   );
 }
@@ -111,21 +149,49 @@ function TimeLabelContent() {
 
 describe("WeekScheduleGrid", () => {
   it("renders an empty calendar while startDate is unavailable and recovers when it loads", () => {
-    const { container, rerender } = render(<WeekScheduleGrid />);
-    expect(container.querySelector("[data-activities-position]")).toBeTruthy();
-    expect(screen.queryByText(/Set a valid start date/)).toBeNull();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const expectLoadingTotals = () => {
+      for (let day = 1; day <= 7; day++) {
+        expect(
+          screen.getByRole("group", {
+            name: `Day ${day} total (date unavailable)`,
+          }).textContent,
+        ).toBe("0 min");
+      }
+    };
+    try {
+      const { container, rerender } = render(<WeekScheduleGrid />);
+      expect(
+        container.querySelector("[data-activities-position]"),
+      ).toBeTruthy();
+      expect(screen.queryByText(/Set a valid start date/)).toBeNull();
+      expect(error).not.toHaveBeenCalled();
+      expectLoadingTotals();
 
-    rerender(<WeekScheduleGrid startDate={null} />);
-    expect(screen.queryByText(/Set a valid start date/)).toBeNull();
+      rerender(<WeekScheduleGrid startDate={null} />);
+      expect(screen.queryByText(/Set a valid start date/)).toBeNull();
+      expectLoadingTotals();
 
-    rerender(<WeekScheduleGrid startDate="" />);
-    expect(screen.queryByText(/Set a valid start date/)).toBeNull();
+      rerender(<WeekScheduleGrid startDate="" />);
+      expect(screen.queryByText(/Set a valid start date/)).toBeNull();
+      expectLoadingTotals();
 
-    rerender(<WeekScheduleGrid startDate="2026-01-05" />);
-    expect(screen.getByText("2026-01-05")).toBeTruthy();
+      rerender(<WeekScheduleGrid startDate="2026-01-05" />);
+      expect(screen.getByText("2026-01-05")).toBeTruthy();
+      expect(
+        screen.getByRole("group", { name: "2026-01-05 total" }).textContent,
+      ).toBe("0 min");
+      expect(
+        screen.queryByRole("group", { name: /date unavailable/ }),
+      ).toBeNull();
 
-    rerender(<WeekScheduleGrid />);
-    expect(screen.queryByText(/Set a valid start date/)).toBeNull();
+      rerender(<WeekScheduleGrid />);
+      expect(screen.queryByText(/Set a valid start date/)).toBeNull();
+      expectLoadingTotals();
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it("skips invalid blocks without crashing the calendar", () => {
@@ -741,8 +807,17 @@ describe("WeekScheduleGrid", () => {
     );
     screen.getByRole("button", { name: "Activity" }).focus();
     await user.keyboard("[Space][ArrowDown]");
-    expect(document.querySelector("[data-schedule-preview]")).toBeTruthy();
+    expect(document.querySelector("[data-activity-overlay]")?.textContent).toBe(
+      "Activity",
+    );
+    expect(document.querySelector("[data-schedule-preview]")).toBeNull();
     await user.keyboard("[Escape]");
+    expect(document.querySelector("[data-activity-overlay]")).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Activity" })
+        .hasAttribute("data-dragging"),
+    ).toBe(false);
     expect(document.querySelector("[data-schedule-preview]")).toBeNull();
     expect(onDropActivity).not.toHaveBeenCalled();
   });
@@ -783,79 +858,237 @@ describe("WeekScheduleGrid", () => {
     });
   });
 
-  it("previews the snapped pointer position and emits it only on drop", async () => {
-    class TestPointerEvent extends MouseEvent {
-      pointerId: number;
-      isPrimary = true;
-      constructor(type: string, init: PointerEventInit = {}) {
-        super(type, init);
-        this.pointerId = init.pointerId ?? 1;
-      }
-    }
-    vi.stubGlobal("PointerEvent", TestPointerEvent);
-    const onDropActivity = vi.fn();
-    render(
-      <WeekScheduleGrid
-        startDate="2026-01-05"
-        stepMinutes={30}
-        activities={
-          <DraggableActivity activityTypeId="a">Activity</DraggableActivity>
+  it.each([12, 20])(
+    "drops the floating chip's top at 10 AM when grabbed %i pixels down",
+    async (grabY) => {
+      class TestPointerEvent extends MouseEvent {
+        pointerId: number;
+        isPrimary = true;
+        constructor(type: string, init: PointerEventInit = {}) {
+          super(type, init);
+          this.pointerId = init.pointerId ?? 1;
         }
-        onDropActivity={onDropActivity}
-      />,
-    );
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Activity" }), {
-      pointerId: 1,
-      button: 0,
-      clientX: 20,
-      clientY: 10,
-    });
-    fireEvent.pointerMove(document, { pointerId: 1, clientX: 30, clientY: 20 });
-    await waitFor(() =>
+      }
+      vi.stubGlobal("PointerEvent", TestPointerEvent);
+      const onDropActivity = vi.fn();
+      render(
+        <WeekScheduleGrid
+          startDate="2026-01-05"
+          stepMinutes={15}
+          activities={
+            <DraggableActivity activityTypeId="a">Activity</DraggableActivity>
+          }
+          onDropActivity={onDropActivity}
+        />,
+      );
+      fireEvent.pointerDown(screen.getByRole("button", { name: "Activity" }), {
+        pointerId: 1,
+        button: 0,
+        clientX: 20,
+        clientY: grabY,
+      });
+      fireEvent.pointerMove(document, {
+        pointerId: 1,
+        clientX: 30,
+        clientY: grabY + 10,
+      });
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole("button", { name: "Activity" })
+            .getAttribute("aria-pressed"),
+        ).toBe("true"),
+      );
+      fireEvent.pointerMove(document, {
+        pointerId: 1,
+        clientX: 250,
+        clientY: 580 + grabY,
+      });
+      await waitFor(() =>
+        expect(document.querySelector("[data-schedule-over]")).toBeTruthy(),
+      );
+      const source = screen.getByRole("button", { name: "Activity" });
+      expect(source.getAttribute("data-dragging")).toBe("true");
+      expect(source.style.transform).toBe("");
       expect(
-        screen
-          .getByRole("button", { name: "Activity" })
-          .getAttribute("aria-pressed"),
-      ).toBe("true"),
-    );
-    fireEvent.pointerMove(document, {
-      pointerId: 1,
-      clientX: 250,
-      clientY: 268,
-    });
-    await waitFor(() =>
-      expect(document.querySelector("[data-schedule-over]")).toBeTruthy(),
-    );
-    const preview = document.querySelector<HTMLElement>(
-      "[data-schedule-preview]",
-    );
-    expect(preview?.dataset.date).toBe("2026-01-06");
-    expect(preview?.dataset.startMinutes).toBe("210");
-    expect(preview?.dataset.endMinutes).toBe("330");
-    expect(onDropActivity).not.toHaveBeenCalled();
-    fireEvent.pointerMove(document, { pointerId: 1, clientX: 50, clientY: 50 });
-    await waitFor(() =>
-      expect(document.querySelector("[data-schedule-preview]")).toBeNull(),
-    );
-    fireEvent.pointerMove(document, {
-      pointerId: 1,
-      clientX: 250,
-      clientY: 268,
-    });
-    await waitFor(() =>
-      expect(document.querySelector("[data-schedule-preview]")).toBeTruthy(),
-    );
-    fireEvent.pointerUp(document, { pointerId: 1, clientX: 250, clientY: 268 });
-    await waitFor(() =>
-      expect(onDropActivity).toHaveBeenCalledWith({
-        activityTypeId: "a",
-        date: "2026-01-06",
-        startMinutes: 210,
-        endMinutes: 330,
-      }),
-    );
-    expect(document.querySelector("[data-schedule-preview]")).toBeNull();
-  });
+        document.querySelector("[data-activity-overlay]")?.textContent,
+      ).toBe("Activity");
+      expect(document.querySelector("[data-schedule-preview]")).toBeNull();
+      expect(onDropActivity).not.toHaveBeenCalled();
+      fireEvent.pointerMove(document, {
+        pointerId: 1,
+        clientX: 50,
+        clientY: 50,
+      });
+      await waitFor(() =>
+        expect(document.querySelector("[data-schedule-over]")).toBeNull(),
+      );
+      expect(document.querySelector("[data-activity-overlay]")).toBeTruthy();
+      fireEvent.pointerMove(document, {
+        pointerId: 1,
+        clientX: 250,
+        clientY: 580 + grabY,
+      });
+      await waitFor(() =>
+        expect(document.querySelector("[data-schedule-over]")).toBeTruthy(),
+      );
+      fireEvent.pointerUp(document, {
+        pointerId: 1,
+        clientX: 250,
+        clientY: 580 + grabY,
+      });
+      await waitFor(() =>
+        expect(onDropActivity).toHaveBeenCalledWith({
+          activityTypeId: "a",
+          date: "2026-01-06",
+          startMinutes: 600,
+          endMinutes: 720,
+        }),
+      );
+      expect(document.querySelector("[data-schedule-preview]")).toBeNull();
+      expect(document.querySelector("[data-activity-overlay]")).toBeNull();
+      expect(source.hasAttribute("data-dragging")).toBe(false);
+    },
+  );
+
+  it.each([
+    { kind: "activity", scrollTarget: "window" },
+    { kind: "block", scrollTarget: "window" },
+    { kind: "activity", scrollTarget: "container" },
+    { kind: "block", scrollTarget: "container" },
+  ])(
+    "keeps $kind placement in viewport coordinates during $scrollTarget scrolling",
+    async ({ kind, scrollTarget }) => {
+      class TestPointerEvent extends MouseEvent {
+        pointerId = 1;
+        isPrimary = true;
+      }
+      vi.stubGlobal("PointerEvent", TestPointerEvent);
+      vi.stubGlobal("scrollX", 0);
+      vi.stubGlobal("scrollY", 0);
+      Object.defineProperty(document, "scrollingElement", {
+        configurable: true,
+        value: document.documentElement,
+      });
+      Object.defineProperty(document.documentElement, "scrollBy", {
+        configurable: true,
+        value: vi.fn(),
+      });
+      const scroll = { x: 0, y: 0 };
+      let scrollContainer: HTMLElement | undefined;
+      const getRect = HTMLElement.prototype.getBoundingClientRect;
+      HTMLElement.prototype.getBoundingClientRect = function () {
+        if (this === scrollContainer && scrollTarget === "container")
+          return rectangle(0, 0, 1000, 1300);
+        const rect = getRect.call(this);
+        return rectangle(
+          rect.left - scroll.x,
+          rect.top - scroll.y,
+          rect.width,
+          rect.height,
+        );
+      };
+      const onDropActivity = vi.fn();
+      const onChangeBlock = vi.fn();
+      render(
+        <div
+          data-testid="scroller"
+          style={{
+            overflow: scrollTarget === "container" ? "auto" : "visible",
+          }}
+        >
+          <WeekScheduleGrid
+            startDate="2026-01-05"
+            slotHeight={12}
+            blocks={
+              kind === "block"
+                ? [
+                    {
+                      id: "moving",
+                      date: "2026-01-05",
+                      startMinutes: 60,
+                      endMinutes: 120,
+                    },
+                  ]
+                : []
+            }
+            activities={
+              <DraggableActivity activityTypeId="a">Activity</DraggableActivity>
+            }
+            onDropActivity={onDropActivity}
+            onChangeBlock={onChangeBlock}
+          />
+        </div>,
+      );
+      scrollContainer = screen.getByTestId("scroller");
+      scrollContainer.scrollBy = vi.fn();
+      const source = screen.getByRole("button", {
+        name: kind === "block" ? "Move block moving" : "Activity",
+      });
+      const start = kind === "block" ? { x: 150, y: 160 } : { x: 20, y: 12 };
+      fireEvent.pointerDown(source, {
+        button: 0,
+        clientX: start.x,
+        clientY: start.y,
+      });
+      fireEvent.pointerMove(document, {
+        clientX: start.x + 10,
+        clientY: start.y + 10,
+      });
+      await waitFor(() =>
+        expect(source.getAttribute("aria-pressed")).toBe("true"),
+      );
+      fireEvent.pointerMove(document, { clientX: 250, clientY: 592 });
+      await waitFor(() =>
+        expect(document.querySelector("[data-schedule-over]")).toBeTruthy(),
+      );
+      const expectPreview = (date: string, startMinutes: number) => {
+        const preview = document.querySelector<HTMLElement>(
+          "[data-schedule-preview]",
+        );
+        expect(preview?.dataset.date).toBe(date);
+        expect(preview?.dataset.startMinutes).toBe(String(startMinutes));
+      };
+      if (kind === "block")
+        await waitFor(() => expectPreview("2026-01-06", 600));
+
+      scroll.x = 100;
+      scroll.y = 240;
+      if (scrollTarget === "window") {
+        vi.stubGlobal("scrollX", scroll.x);
+        vi.stubGlobal("scrollY", scroll.y);
+        document.documentElement.scrollLeft = scroll.x;
+        document.documentElement.scrollTop = scroll.y;
+        fireEvent.scroll(window);
+      } else {
+        scrollContainer.scrollLeft = scroll.x;
+        scrollContainer.scrollTop = scroll.y;
+        fireEvent.scroll(scrollContainer);
+      }
+      fireEvent.pointerMove(document, { clientX: 150, clientY: 352 });
+      if (kind === "block")
+        await waitFor(() => expectPreview("2026-01-06", 600));
+      fireEvent.pointerUp(document, { clientX: 150, clientY: 352 });
+      await waitFor(() => {
+        if (kind === "block") {
+          expect(onChangeBlock).toHaveBeenCalledWith({
+            id: "moving",
+            date: "2026-01-06",
+            startMinutes: 600,
+            endMinutes: 660,
+          });
+        } else {
+          expect(onDropActivity).toHaveBeenCalledWith({
+            activityTypeId: "a",
+            date: "2026-01-06",
+            startMinutes: 600,
+            endMinutes: 720,
+          });
+        }
+      });
+      expect(document.querySelector("[data-schedule-preview]")).toBeNull();
+    },
+  );
 
   it("snaps a late drop to 15 minutes and proposes a two-hour overnight block", async () => {
     class TestPointerEvent extends MouseEvent {
@@ -895,19 +1128,8 @@ describe("WeekScheduleGrid", () => {
     await waitFor(() =>
       expect(document.querySelector("[data-schedule-over]")).toBeTruthy(),
     );
-    expect(
-      Array.from(
-        document.querySelectorAll<HTMLElement>("[data-schedule-preview]"),
-        (element) => [
-          element.dataset.date,
-          element.dataset.startMinutes,
-          element.dataset.endMinutes,
-        ],
-      ),
-    ).toEqual([
-      ["2026-01-05", "1425", "1440"],
-      ["2026-01-06", "0", "105"],
-    ]);
+    expect(document.querySelector("[data-activity-overlay]")).toBeTruthy();
+    expect(document.querySelector("[data-schedule-preview]")).toBeNull();
     fireEvent.pointerUp(document, {
       pointerId: 1,
       clientX: 150,
@@ -917,8 +1139,8 @@ describe("WeekScheduleGrid", () => {
       expect(onDropActivity).toHaveBeenCalledWith({
         activityTypeId: "a",
         date: "2026-01-05",
-        startMinutes: 1425,
-        endMinutes: 1545,
+        startMinutes: 1410,
+        endMinutes: 1530,
       }),
     );
   });
@@ -941,11 +1163,14 @@ describe("WeekScheduleGrid", () => {
         blocks={[
           {
             id: "night",
+            activityTypeId: "night-shift",
+            activityColor: "#9b5008",
             date: "2026-01-05",
             startMinutes: 1380,
             endMinutes: 1500,
           },
         ]}
+        block={<BlockDesign />}
         onChangeBlock={onChangeBlock}
       />,
     );
@@ -974,6 +1199,21 @@ describe("WeekScheduleGrid", () => {
     await waitFor(() =>
       expect(document.querySelector("[data-schedule-over]")).toBeTruthy(),
     );
+    const previews = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-schedule-preview]"),
+    );
+    expect(previews.map((element) => element.textContent)).toEqual([
+      "night-shift:2026-01-06:1410-1530",
+      "night-shift:2026-01-07:1410-1530",
+    ]);
+    expect(previews[0].querySelector("span")?.style.backgroundColor).toBe(
+      "rgb(155, 80, 8)",
+    );
+    expect(
+      segments.every(
+        (element) => element.parentElement?.dataset.previewHidden === "true",
+      ),
+    ).toBe(true);
     fireEvent.pointerUp(document, {
       pointerId: 1,
       clientX: 350,
@@ -987,5 +1227,12 @@ describe("WeekScheduleGrid", () => {
         endMinutes: 1530,
       }),
     );
+    expect(document.querySelector("[data-schedule-preview]")).toBeNull();
+    expect(
+      segments.every(
+        (element) =>
+          !element.parentElement?.hasAttribute("data-preview-hidden"),
+      ),
+    ).toBe(true);
   });
 });

@@ -108,9 +108,6 @@ function formatDuration(minutes: number) {
   return remaining ? `${hours} h ${remaining} min` : `${hours} h`;
 }
 
-const collisionDetection: CollisionDetection = (args) =>
-  args.pointerCoordinates ? pointerWithin(args) : closestCenter(args);
-
 function isPointerEvent(event: Event): event is globalThis.PointerEvent {
   return "clientX" in event && "clientY" in event;
 }
@@ -123,6 +120,18 @@ function segmentHorizontalStyle(segment: ScheduleSegment): CSSProperties {
   return {
     left: `calc(${left}% + ${offset})`,
     width: `calc(${width}% - ${offset})`,
+  };
+}
+
+function segmentVerticalStyle(
+  startMinutes: number,
+  endMinutes: number,
+): CSSProperties {
+  const top = (Math.min(DAY_MINUTES, startMinutes) / DAY_MINUTES) * 100;
+  return {
+    top: `${top}%`,
+    height: `${(Math.max(0, endMinutes - startMinutes) / DAY_MINUTES) * 100}%`,
+    minHeight: `min(var(--week-schedule-min-block-height, 0px), ${100 - top}%)`,
   };
 }
 
@@ -343,10 +352,9 @@ function BlockSegment({
       className={styles.segment}
       data-dragging={isDragging || undefined}
       data-resizing={preview != null || undefined}
-      data-preview-hidden={(isDragging && hasDropPreview) || undefined}
+      data-preview-hidden={hasDropPreview || undefined}
       style={{
-        top: `${(Math.min(DAY_MINUTES, shownStart) / DAY_MINUTES) * 100}%`,
-        height: `${(Math.max(0, shownEnd - shownStart) / DAY_MINUTES) * 100}%`,
+        ...segmentVerticalStyle(shownStart, shownEnd),
         ...segmentHorizontalStyle(segment),
         zIndex: isDragging || preview ? segment.lanes + 1 : segment.lane + 1,
         transform: CSS.Translate.toString(transform),
@@ -370,6 +378,14 @@ function BlockSegment({
           data-read-only={block.editable === false || undefined}
         >
           {blockSlot ?? block.id}
+          {block.editable === false && (
+            <span className={styles.readOnlyCorners} aria-hidden="true">
+              <span />
+              <span />
+              <span />
+              <span />
+            </span>
+          )}
         </div>
         {segment.offsetMinutes === 0 && !isDisabled && renderHandle("start")}
         {segment.isLast && !isDisabled && renderHandle("end")}
@@ -524,30 +540,42 @@ function WeekScheduleGridContent({
     [startDate, dates, blocks, dailyTotals, isDisabled],
   );
   const gridRef = useRef<HTMLDivElement | null>(null);
+  const pointerCoordinatesRef = useRef<{
+    x: number;
+    y: number;
+    grabY: number;
+  } | null>(null);
+  const collisionDetection: CollisionDetection = (args) => {
+    pointerCoordinatesRef.current = args.pointerCoordinates
+      ? {
+          ...args.pointerCoordinates,
+          // Remeasuring the active rectangle must not change the original grab offset.
+          grabY:
+            pointerCoordinatesRef.current?.grabY ??
+            args.pointerCoordinates.y - args.collisionRect.top,
+        }
+      : null;
+    return args.pointerCoordinates ? pointerWithin(args) : closestCenter(args);
+  };
   const gridId = useId();
   const height = (DAY_MINUTES / stepMinutes) * slotHeight;
   const [dropPreview, setDropPreview] = useState<{
     block: ScheduleBlock;
-    replacingId?: string;
+    replacingId: string;
   } | null>(null);
   const previewSegments = useMemo(() => {
     if (!hasStartDate || !dropPreview) return [];
 
-    const previewBlocks = dropPreview.replacingId
-      ? blocks.map((item) =>
-          item.id === dropPreview.replacingId ? dropPreview.block : item,
-        )
-      : [...blocks, dropPreview.block];
+    const previewBlocks = blocks.map((item) =>
+      item.id === dropPreview.replacingId ? dropPreview.block : item,
+    );
 
     return makeSegments(startDate, previewBlocks).filter(
       (item) => item.block === dropPreview.block,
     );
   }, [hasStartDate, blocks, dropPreview, startDate]);
   const hasDropPreview = previewSegments.length > 0;
-  const settings = useMemo(
-    () => ({ disabled: isDisabled, hasDropPreview }),
-    [isDisabled, hasDropPreview],
-  );
+  const settings = useMemo(() => ({ disabled: isDisabled }), [isDisabled]);
 
   const keyboardCoordinates: KeyboardCoordinateGetter = (
     event,
@@ -588,23 +616,32 @@ function WeekScheduleGridContent({
     const initial = event.active.rect.current.initial;
     if (!event.over || !rect || !initial || rect.width <= 0 || rect.height <= 0)
       return;
-    const pointer = isPointerEvent(event.activatorEvent)
-      ? event.activatorEvent
-      : null;
-    const x =
-      (pointer ? pointer.clientX : initial.left + initial.width / 2) +
-      event.delta.x;
-    const y =
-      (pointer ? pointer.clientY : initial.top + initial.height / 2) +
-      event.delta.y;
+    const isPointerDrag = isPointerEvent(event.activatorEvent);
+    const pointer = isPointerDrag ? pointerCoordinatesRef.current : null;
+    const translated = event.active.rect.current.translated;
+    // Delta includes scrolling; placement and the grid rect must both use viewport coordinates.
+    const coordinates = isPointerDrag
+      ? pointer
+      : translated && {
+          x: translated.left + translated.width / 2,
+          y: translated.top + translated.height / 2,
+        };
+    if (!coordinates) return;
+    const { x, y } = coordinates;
+    const grabY = pointer ? pointer.grabY : initial.height / 2;
     if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom)
       return;
     const day = firstDay + Math.floor(((x - rect.left) / rect.width) * 7);
+    const payload = event.active.data.current;
+    const targetY =
+      payload?.kind === "activity" && pointer
+        ? Math.max(rect.top, y - grabY)
+        : y;
     const minute =
       Math.floor(
-        (((y - rect.top) / rect.height) * DAY_MINUTES) / stepMinutes + 1e-7,
+        (((targetY - rect.top) / rect.height) * DAY_MINUTES) / stepMinutes +
+          1e-7,
       ) * stepMinutes;
-    const payload = event.active.data.current;
     if (
       payload?.kind === "activity" &&
       typeof payload.activityTypeId === "string"
@@ -625,9 +662,6 @@ function WeekScheduleGridContent({
     ) {
       const current = blocks.find((item) => item.id === payload.id);
       if (!current || current.editable === false) return;
-      const grabY = pointer
-        ? pointer.clientY - initial.top
-        : initial.height / 2;
       const pointerOffset = Math.max(
         0,
         Math.floor(((grabY / rect.height) * DAY_MINUTES) / stepMinutes + 1e-7) *
@@ -640,31 +674,25 @@ function WeekScheduleGridContent({
         payload.offsetMinutes + pointerOffset,
         stepMinutes,
       );
-      return { kind: "block" as const, change };
+      return { kind: "block" as const, change, block: current };
     }
   }
 
   function handleDragMove(event: DragMoveEvent) {
     const placement = getDragPlacement(event);
-    if (!placement) {
+    if (placement?.kind !== "block") {
       setDropPreview(null);
     } else {
       setDropPreview({
-        block: {
-          ...placement.change,
-          id:
-            placement.kind === "block"
-              ? placement.change.id
-              : `preview:${gridId}`,
-        },
-        replacingId:
-          placement.kind === "block" ? placement.change.id : undefined,
+        block: { ...placement.block, ...placement.change },
+        replacingId: placement.change.id,
       });
     }
   }
 
   function handleDragEnd(event: DragEndEvent) {
     const placement = getDragPlacement(event);
+    pointerCoordinatesRef.current = null;
     setDropPreview(null);
     if (placement?.kind === "activity") {
       onDropActivity?.(placement.change);
@@ -709,7 +737,10 @@ function WeekScheduleGridContent({
       collisionDetection={collisionDetection}
       onDragMove={handleDragMove}
       onDragOver={handleDragMove}
-      onDragCancel={() => setDropPreview(null)}
+      onDragCancel={() => {
+        pointerCoordinatesRef.current = null;
+        setDropPreview(null);
+      }}
       onDragEnd={handleDragEnd}
     >
       <WeekScheduleDragContext.Provider value={settings}>
@@ -809,7 +840,10 @@ function WeekScheduleGridContent({
                         scheduleData={scheduleData}
                         blockSlot={block}
                         onChangeBlock={onChangeBlock}
-                        hasDropPreview={hasDropPreview}
+                        hasDropPreview={
+                          hasDropPreview &&
+                          dropPreview?.replacingId === segment.block.id
+                        }
                       />
                     ))}
                     {previewSegments.map((segment) => (
@@ -823,12 +857,27 @@ function WeekScheduleGridContent({
                         aria-hidden="true"
                         style={{
                           ...segmentHorizontalStyle(segment),
-                          top: `${(segment.startMinutes / DAY_MINUTES) * 100}%`,
-                          height: `${((segment.endMinutes - segment.startMinutes) / DAY_MINUTES) * 100}%`,
+                          ...segmentVerticalStyle(
+                            segment.startMinutes,
+                            segment.endMinutes,
+                          ),
                           zIndex: segments.length + 2,
                         }}
                       >
-                        {formatTimeLabel(segment.startMinutes, timeFormat)}
+                        <MemoDataProvider
+                          name={contextName}
+                          data={{
+                            ...scheduleData,
+                            block: segment.block,
+                            segment,
+                            isDragging: true,
+                          }}
+                          deps={[scheduleData, segment]}
+                        >
+                          <div className={styles.block}>
+                            {block ?? segment.block.id}
+                          </div>
+                        </MemoDataProvider>
                       </div>
                     ))}
                   </Timeline>
@@ -844,7 +893,7 @@ function WeekScheduleGridContent({
                   const date = dates[index];
                   return (
                     <MemoDataProvider
-                      key={date}
+                      key={`${date || "empty"}-${index}`}
                       name={contextName}
                       data={{
                         ...scheduleData,
@@ -857,7 +906,11 @@ function WeekScheduleGridContent({
                       <div
                         className={styles.totalCell}
                         role="group"
-                        aria-label={`${date} total`}
+                        aria-label={
+                          date
+                            ? `${date} total`
+                            : `Day ${index + 1} total (date unavailable)`
+                        }
                       >
                         {dailyTotal ?? formatDuration(minutes)}
                       </div>

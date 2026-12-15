@@ -1,7 +1,7 @@
 .root {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--week-schedule-gap, 12px);
 }
 
 .root[data-activities-position="right"] {
@@ -11,7 +11,7 @@
 .sidebar {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--week-schedule-gap, 12px);
 }
 
 .root[data-activities-position="right"] .sidebar {
@@ -22,17 +22,33 @@
 
 .activity[data-dragging] {
   position: relative;
-  z-index: 4;
+}
+
+.activity[data-dragging]::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--week-schedule-activity-placeholder-background, #001f3f);
+  content: "";
+  pointer-events: none;
+}
+
+.activity.activityOverlay {
+  box-sizing: border-box;
+  height: 100%;
+  margin: 0;
+  pointer-events: none;
 }
 
 .calendar {
-  --time-column-width: 64px;
+  --time-column-width: var(--week-schedule-time-column-width, 64px);
 
   flex: 1;
   min-width: 0;
   overflow: clip;
   border: 1px solid var(--week-schedule-grid-line, #004d9b);
-  border-radius: 6px;
+  border-radius: var(--week-schedule-calendar-radius, 6px);
   background: var(--week-schedule-grid-background, #003366);
   color: #fff;
 }
@@ -41,6 +57,7 @@
   position: sticky;
   top: 0;
   z-index: 2;
+  box-shadow: var(--week-schedule-header-shadow, none);
 }
 
 .headerRow,
@@ -92,7 +109,7 @@
   box-sizing: border-box;
   width: 100%;
   padding-right: 8px;
-  color: #d3e6fa;
+  color: var(--week-schedule-time-label-color, #d3e6fa);
   text-align: right;
   white-space: nowrap;
   transform: translateY(-50%);
@@ -102,7 +119,7 @@
   box-sizing: border-box;
   height: 100%;
   overflow: hidden;
-  border-radius: 3px;
+  border-radius: var(--week-schedule-block-radius, 3px);
   background: var(--week-schedule-block-background, #004d9b);
   color: #fff;
   cursor: grab;
@@ -117,39 +134,50 @@
   position: relative;
 }
 
-.block[data-read-only]::after {
+.readOnlyCorners {
   position: absolute;
   z-index: 1;
   inset: 0;
-  background-image: linear-gradient(
-      135deg,
-      var(--week-schedule-read-only-corner-color, #8ca9ff) 50%,
-      transparent 50%
-    ),
-    linear-gradient(
-      225deg,
-      var(--week-schedule-read-only-corner-color, #8ca9ff) 50%,
-      transparent 50%
-    ),
-    linear-gradient(
-      45deg,
-      var(--week-schedule-read-only-corner-color, #8ca9ff) 50%,
-      transparent 50%
-    ),
-    linear-gradient(
-      315deg,
-      var(--week-schedule-read-only-corner-color, #8ca9ff) 50%,
-      transparent 50%
-    );
-  background-position:
-    top left,
-    top right,
-    bottom left,
-    bottom right;
-  background-repeat: no-repeat;
-  background-size: 8px 8px;
-  content: "";
   pointer-events: none;
+}
+
+.readOnlyCorners > span {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  background: var(
+    --week-schedule-read-only-corner-color,
+    var(--transparent-white-40, rgba(255, 255, 255, 0.4))
+  );
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+
+.readOnlyCorners > span:nth-child(odd) {
+  left: 0;
+}
+
+.readOnlyCorners > span:nth-child(even) {
+  right: 0;
+}
+
+.readOnlyCorners > span:nth-child(-n + 2) {
+  top: 0;
+}
+
+.readOnlyCorners > span:nth-child(n + 3) {
+  bottom: 0;
+}
+
+.readOnlyCorners > span:nth-child(2) {
+  transform: rotate(90deg);
+}
+
+.readOnlyCorners > span:nth-child(3) {
+  transform: rotate(-90deg);
+}
+
+.readOnlyCorners > span:nth-child(4) {
+  transform: rotate(180deg);
 }
 
 .segment {
@@ -164,7 +192,6 @@
   outline-offset: -1px;
 }
 
-.activity[data-preview-hidden],
 .segment[data-preview-hidden] {
   visibility: hidden;
 }
@@ -172,11 +199,13 @@
 .dropPreview {
   position: absolute;
   box-sizing: border-box;
-  overflow: hidden;
-  border: 1px solid var(--week-schedule-preview-color, #fff);
-  border-radius: 3px;
-  background: var(--week-schedule-preview-background, #ffffff26);
+  padding: 0 1px;
   pointer-events: none;
+}
+
+.dropPreview .block {
+  outline: 1px solid var(--week-schedule-preview-color, #fff);
+  outline-offset: -1px;
 }
 
 .segment .handle {
@@ -226,6 +255,7 @@
 
 .totalRow {
   border-top: 1px solid var(--week-schedule-grid-line, #004d9b);
+  box-shadow: var(--week-schedule-total-shadow, none);
 }
 
 .headerLabel {
@@ -237,7 +267,7 @@
 .totalLabel,
 .totalCell {
   min-width: 0;
-  padding: 8px 4px;
+  padding: var(--week-schedule-total-padding, 8px 4px);
   text-align: center;
 }
 

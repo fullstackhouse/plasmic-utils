@@ -1,12 +1,11 @@
-import { useDraggable } from "@dnd-kit/core";
-import { CSS } from "@dnd-kit/utilities";
+import { DragOverlay, useDraggable } from "@dnd-kit/core";
 import { CSSProperties, createContext, ReactNode, useContext } from "react";
+import { createPortal } from "react-dom";
 import { MemoDataProvider } from "../MemoDataProvider/MemoDataProvider";
 import styles from "./WeekScheduleGrid.module.css";
 
 export const WeekScheduleDragContext = createContext<{
   disabled: boolean;
-  hasDropPreview: boolean;
 } | null>(null);
 
 export interface DraggableActivityProps {
@@ -28,38 +27,63 @@ export function DraggableActivity({
 }: DraggableActivityProps) {
   const schedule = useContext(WeekScheduleDragContext);
   const isDisabled = disabled || !schedule || schedule.disabled;
-  const { attributes, listeners, setNodeRef, transform, isDragging } =
-    useDraggable({
-      id: `activity:${activityTypeId}`,
-      data: { kind: "activity", activityTypeId },
-      disabled: isDisabled,
-    });
+  const { attributes, listeners, setNodeRef, node, isDragging } = useDraggable({
+    id: `activity:${activityTypeId}`,
+    data: { kind: "activity", activityTypeId },
+    disabled: isDisabled,
+  });
+
+  const sourceStyle =
+    isDragging && node.current ? getComputedStyle(node.current) : undefined;
+  const content = (
+    <MemoDataProvider
+      name={contextName}
+      data={{ activityTypeId, isDragging, disabled: isDisabled }}
+      deps={[activityTypeId, isDragging, isDisabled]}
+    >
+      {children}
+    </MemoDataProvider>
+  );
 
   return (
-    <div
-      ref={setNodeRef}
-      className={[styles.activity, className].join(" ")}
-      data-dragging={isDragging || undefined}
-      data-preview-hidden={
-        (isDragging && schedule?.hasDropPreview) || undefined
-      }
-      {...attributes}
-      {...listeners}
-      style={{
-        ...style,
-        transform: CSS.Translate.toString(transform),
-        opacity: isDragging ? 0.6 : style?.opacity,
-        cursor: isDisabled ? style?.cursor : "grab",
-        touchAction: "none",
-      }}
-    >
-      <MemoDataProvider
-        name={contextName}
-        data={{ activityTypeId, isDragging, disabled: isDisabled }}
-        deps={[activityTypeId, isDragging, isDisabled]}
+    <>
+      <div
+        ref={setNodeRef}
+        className={[styles.activity, className].join(" ")}
+        data-dragging={isDragging || undefined}
+        {...attributes}
+        {...listeners}
+        style={{
+          ...style,
+          cursor: isDisabled ? style?.cursor : "grab",
+          touchAction: "none",
+        }}
       >
-        {children}
-      </MemoDataProvider>
-    </div>
+        {content}
+      </div>
+      {isDragging &&
+        createPortal(
+          <DragOverlay dropAnimation={null}>
+            <div
+              className={[
+                styles.activity,
+                styles.activityOverlay,
+                className,
+              ].join(" ")}
+              data-activity-overlay=""
+              aria-hidden="true"
+              style={{
+                ...style,
+                font: sourceStyle?.font,
+                color: sourceStyle?.color,
+                backgroundColor: sourceStyle?.backgroundColor,
+              }}
+            >
+              {content}
+            </div>
+          </DragOverlay>,
+          document.body,
+        )}
+    </>
   );
 }
