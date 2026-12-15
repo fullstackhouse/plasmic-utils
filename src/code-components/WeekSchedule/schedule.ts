@@ -3,13 +3,13 @@ export const DAY_MINUTES = 24 * 60;
 export interface ScheduleBlock {
   id: string;
   /** Human-readable activity name used by accessibility labels. */
-  label?: string;
+  label?: string | null;
   date: string;
   startMinutes: number;
   /** Minutes from midnight on date; values above 1440 cross midnight. */
   endMinutes: number;
-  editable?: boolean;
-  countsTowardTotal?: boolean;
+  editable?: boolean | null;
+  countsTowardTotal?: boolean | null;
   [key: string]: unknown;
 }
 
@@ -72,11 +72,14 @@ export function validateSchedule(
     }
     ids.add(block.id);
     dayNumber(block.date);
-    if (block.editable !== undefined && typeof block.editable !== "boolean") {
+    if (block.label != null && typeof block.label !== "string") {
+      throw new Error(`Invalid label value for schedule block ${block.id}`);
+    }
+    if (block.editable != null && typeof block.editable !== "boolean") {
       throw new Error(`Invalid editable value for schedule block ${block.id}`);
     }
     if (
-      block.countsTowardTotal !== undefined &&
+      block.countsTowardTotal != null &&
       typeof block.countsTowardTotal !== "boolean"
     ) {
       throw new Error(

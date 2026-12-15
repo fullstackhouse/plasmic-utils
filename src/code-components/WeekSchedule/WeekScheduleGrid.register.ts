@@ -20,7 +20,7 @@ export function registerWeekScheduleGrid(
       blocks: {
         type: "array",
         description:
-          "Blocks with id, date (YYYY-MM-DD or ISO date-time), startMinutes and endMinutes. Optional label supplies the human-readable activity name used by accessibility labels. Invalid blocks are skipped. Set editable to false to prevent moving and resizing, or countsTowardTotal to false to exclude from totals. endMinutes may exceed 1440 for overnight blocks.",
+          "Blocks with id, date (YYYY-MM-DD or ISO date-time), startMinutes and endMinutes. Optional label supplies the human-readable activity name used by accessibility labels. Null label, editable, and countsTowardTotal values are treated as missing. Invalid blocks are skipped. Set editable to false to prevent moving and resizing, or countsTowardTotal to false to exclude from totals. endMinutes may exceed 1440 for overnight blocks.",
       },
       dropDurationMinutes: {
         type: "number",

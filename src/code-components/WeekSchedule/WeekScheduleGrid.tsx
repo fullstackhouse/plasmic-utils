@@ -429,15 +429,15 @@ function isValidScheduleBlock(value: unknown): value is ScheduleBlock {
   return (
     typeof block.id === "string" &&
     block.id.trim().length > 0 &&
-    (block.label === undefined || typeof block.label === "string") &&
+    (block.label == null || typeof block.label === "string") &&
     normalizeDate(block.date) !== null &&
     Number.isInteger(block.startMinutes) &&
     (block.startMinutes as number) >= 0 &&
     (block.startMinutes as number) < DAY_MINUTES &&
     Number.isInteger(block.endMinutes) &&
     (block.endMinutes as number) > (block.startMinutes as number) &&
-    (block.editable === undefined || typeof block.editable === "boolean") &&
-    (block.countsTowardTotal === undefined ||
+    (block.editable == null || typeof block.editable === "boolean") &&
+    (block.countsTowardTotal == null ||
       typeof block.countsTowardTotal === "boolean")
   );
 }
@@ -493,7 +493,15 @@ function WeekScheduleGridContent({
         return [];
       }
       seenIds.add(item.id);
-      return [{ ...item, date: normalizeDate(item.date)! }];
+      return [
+        {
+          ...item,
+          date: normalizeDate(item.date)!,
+          label: item.label ?? undefined,
+          editable: item.editable ?? undefined,
+          countsTowardTotal: item.countsTowardTotal ?? undefined,
+        },
+      ];
     });
   }, [inputBlocks]);
   validateSchedule(calculationStartDate, blocks, stepMinutes);

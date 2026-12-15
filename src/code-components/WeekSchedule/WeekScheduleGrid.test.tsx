@@ -231,6 +231,75 @@ describe("WeekScheduleGrid", () => {
     warn.mockRestore();
   });
 
+  it("normalizes null optional API fields without losing blocks, totals, or explicit false flags", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const renderBlock = vi.fn();
+    function BlockSlot() {
+      const data = useDataEnv()?.weekSchedule;
+      renderBlock(data.block);
+      return <span>{data.block.id}</span>;
+    }
+    const nullable: ScheduleBlock = Object.freeze({
+      id: "nullable",
+      label: null,
+      date: "2026-01-05T00:00:00",
+      startMinutes: 60,
+      endMinutes: 120,
+      editable: null,
+      countsTowardTotal: null,
+      timesheet: { userTimesheetId: 123 },
+    });
+    const excluded: ScheduleBlock = {
+      ...nullable,
+      id: "excluded",
+      label: "",
+      editable: false,
+      countsTowardTotal: false,
+    };
+    try {
+      render(
+        <WeekScheduleGrid
+          startDate="2026-01-05"
+          blocks={[nullable, excluded]}
+          block={<BlockSlot />}
+        />,
+      );
+      expect(warn).not.toHaveBeenCalled();
+      expect(
+        screen.getByRole("button", { name: "Move block nullable" }),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("spinbutton", {
+          name: "Resize end of block nullable",
+        }),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "Block excluded (non-editable)" }),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("spinbutton", {
+          name: "Resize end of block excluded",
+        }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("group", { name: "2026-01-05 total" }).textContent,
+      ).toBe("1 h");
+      expect(renderBlock).toHaveBeenCalledWith({
+        ...nullable,
+        date: "2026-01-05",
+        label: undefined,
+        editable: undefined,
+        countsTowardTotal: undefined,
+      });
+      expect(renderBlock).toHaveBeenCalledWith({
+        ...excluded,
+        date: "2026-01-05",
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("uses a block label for move and resize accessibility labels", () => {
     render(
       <WeekScheduleGrid

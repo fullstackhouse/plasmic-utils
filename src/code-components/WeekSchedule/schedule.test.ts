@@ -126,7 +126,23 @@ describe("week schedule calculations", () => {
     });
   });
 
-  it("rejects invalid dates, steps, and duplicate ids", () => {
+  it("accepts null optional API fields and counts their duration by default", () => {
+    const block: ScheduleBlock = {
+      id: "api",
+      date: "2026-01-05",
+      startMinutes: 60,
+      endMinutes: 120,
+      label: null,
+      editable: null,
+      countsTowardTotal: null,
+    };
+    expect(() => validateSchedule("2026-01-05", [block], 15)).not.toThrow();
+    expect(getDailyTotals(makeSegments("2026-01-05", [block]))).toEqual([
+      60, 0, 0, 0, 0, 0, 0,
+    ]);
+  });
+
+  it("rejects invalid dates, steps, duplicate ids, and optional field types", () => {
     expect(() => validateSchedule("2026-02-30", [], 30)).toThrow(/date/);
     expect(() => validateSchedule("2026-01-05", [], 17)).toThrow(/stepMinutes/);
     const block = {
@@ -138,11 +154,17 @@ describe("week schedule calculations", () => {
     expect(() => validateSchedule("2026-01-05", [block, block], 30)).toThrow(
       /unique/,
     );
-    const invalidBlock: ScheduleBlock = JSON.parse(
-      '{"id":"a","date":"2026-01-05","startMinutes":0,"endMinutes":60,"countsTowardTotal":"false"}',
-    );
-    expect(() => validateSchedule("2026-01-05", [invalidBlock], 30)).toThrow(
-      /countsTowardTotal/,
-    );
+    for (const [field, value] of [
+      ["label", 42],
+      ["editable", "false"],
+      ["countsTowardTotal", "false"],
+    ] as const) {
+      const invalidBlock: ScheduleBlock = JSON.parse(
+        JSON.stringify({ ...block, [field]: value }),
+      );
+      expect(() => validateSchedule("2026-01-05", [invalidBlock], 30)).toThrow(
+        field,
+      );
+    }
   });
 });
