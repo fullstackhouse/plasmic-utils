@@ -46,6 +46,8 @@ import { registerRouter } from "./code-components/Router/Router.register";
 import { registerStateProvider } from "./code-components/StateProvider/StateProvider.register";
 import { registerTextLinkOrButton } from "./code-components/TextLinkOrButton/TextLinkOrButton.register";
 import { registerTimeoutProvider } from "./code-components/TimeoutProvider/TimeoutProvider.register";
+import { registerDraggableActivity } from "./code-components/WeekSchedule/DraggableActivity.register";
+import { registerWeekScheduleGrid } from "./code-components/WeekSchedule/WeekScheduleGrid.register";
 import { registerDayjs } from "./custom-functions/dayjs.register";
 import { registerParseDateWithoutTimeZone } from "./custom-functions/parseDateWithoutTimeZone.register";
 import { registerWaitFor } from "./custom-functions/waitFor.register";
@@ -60,6 +62,9 @@ export * from "./code-components/ApiProvider/ApiMutationProvider";
 export * from "./code-components/ApiProvider/ApiProvider";
 export * from "./code-components/ApiProvider/GraphqlApiProvider/GraphqlApiProvider";
 export * from "./code-components/MemoDataProvider/MemoDataProvider";
+export * from "./code-components/WeekSchedule/DraggableActivity";
+export * from "./code-components/WeekSchedule/WeekScheduleGrid";
+export type { ScheduleBlock } from "./code-components/WeekSchedule/schedule";
 
 export type { ApiMiddleware, ApiRequest };
 
@@ -75,6 +80,7 @@ export {
   registerDebounceProvider,
   registerDeferredValue,
   registerDialogV2,
+  registerDraggableActivity,
   registerDOMEventListener,
   registerFileInput,
   registerFollowingTooltip,
@@ -108,6 +114,7 @@ export {
   registerTextLinkOrButton,
   registerTimeoutProvider,
   registerWaitFor,
+  registerWeekScheduleGrid,
   registerZod,
   SentryContext,
   subscribeToUnauthorizedEvents,
