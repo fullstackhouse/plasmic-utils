@@ -22,6 +22,8 @@ export interface ToastContextProviderProps {
 
 interface ToastState {
   id: string | number;
+  /** Unique per `show()` call, so a toast shown again with the same id gets a new timer. */
+  key: number;
   open: boolean;
   type?: ToastType;
   title: string;
@@ -39,6 +41,7 @@ export function ToastContextProvider({
   children,
 }: ToastContextProviderProps) {
   const idRef = useRef(1);
+  const keyRef = useRef(1);
   const [toasts, setToasts] = useState<ToastState[]>([]);
   const sentry = useContext(SentryContext);
   const isMounted = useIsMounted();
@@ -52,10 +55,13 @@ export function ToastContextProvider({
           message: [title, description].filter(Boolean).join("\n"),
         });
 
+        const key = keyRef.current++;
+
         setToasts((toasts) => [
           ...toasts.filter((t) => t.id !== id),
           {
             id: id ?? idRef.current++,
+            key,
             open: true,
             type,
             title,
@@ -93,13 +99,17 @@ export function ToastContextProvider({
               <RadixToast.Root
                 style={{ userSelect: "auto" }}
                 onSwipeEnd={(event) => event.preventDefault()}
-                key={toast.id}
+                key={toast.key}
                 open={toast.open}
                 className={styles.root}
                 duration={toast.duration}
+                // Matched by key, not id: Radix doesn't clear a removed toast's timer,
+                // so it would close the toast that replaced it.
                 onOpenChange={(open) =>
                   setToasts((toasts) =>
-                    toasts.map((t) => (t.id === toast.id ? { ...t, open } : t)),
+                    toasts.map((t) =>
+                      t.key === toast.key ? { ...t, open } : t,
+                    ),
                   )
                 }
               >
