@@ -25,6 +25,24 @@ export interface ScheduleSegment {
   isLast: boolean;
 }
 
+export function hasScheduleOverlap(
+  candidate: Pick<ScheduleBlock, "date" | "startMinutes" | "endMinutes">,
+  blocks: ScheduleBlock[],
+  excludeId?: string,
+): boolean {
+  const start =
+    dayNumber(candidate.date) * DAY_MINUTES + candidate.startMinutes;
+  const end = dayNumber(candidate.date) * DAY_MINUTES + candidate.endMinutes;
+  return blocks.some((block) => {
+    if (block.id === excludeId) return false;
+    const blockStart = dayNumber(block.date) * DAY_MINUTES;
+    return (
+      start < blockStart + block.endMinutes &&
+      blockStart + block.startMinutes < end
+    );
+  });
+}
+
 export function dayNumber(date: string): number {
   if (
     typeof date !== "string" ||

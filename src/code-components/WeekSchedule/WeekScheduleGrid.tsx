@@ -32,6 +32,7 @@ import {
   dayNumber,
   formatDay,
   getDailyTotals,
+  hasScheduleOverlap,
   makeSegments,
   moveBlock,
   resizeBlock,
@@ -66,6 +67,7 @@ export interface WeekScheduleGridProps {
   timeLabelIntervalMinutes?: number;
   timeFormat?: "12h" | "24h";
   disabled?: boolean;
+  preventOverlaps?: boolean;
   contextName?: string;
   activitiesPosition?: "top" | "right";
   hours?: ReactNode;
@@ -178,6 +180,10 @@ function BlockSegment({
   blockSlot,
   onChangeBlock,
   hasDropPreview,
+  gridRef,
+  preventOverlaps,
+  resizePreview,
+  onResizePreview,
 }: {
   segment: ScheduleSegment;
   height: number;
@@ -188,6 +194,10 @@ function BlockSegment({
   blockSlot: ReactNode;
   onChangeBlock?: (change: ScheduleChange) => void;
   hasDropPreview: boolean;
+  gridRef: React.RefObject<HTMLDivElement>;
+  preventOverlaps: boolean;
+  resizePreview: boolean;
+  onResizePreview: (change: ScheduleChange | null) => void;
 }) {
   const { block } = segment;
   const blockLabel = block.label?.trim() || block.id;
@@ -199,6 +209,7 @@ function BlockSegment({
   const resize = useRef<{
     pointerId: number;
     y: number;
+    day: number | null;
     edge: "start" | "end";
     original: number;
     latest: ScheduleChange;
@@ -238,9 +249,11 @@ function BlockSegment({
 
   function emit(change: ScheduleChange) {
     if (
-      change.date !== block.date ||
-      change.startMinutes !== block.startMinutes ||
-      change.endMinutes !== block.endMinutes
+      (change.date !== block.date ||
+        change.startMinutes !== block.startMinutes ||
+        change.endMinutes !== block.endMinutes) &&
+      (!preventOverlaps ||
+        !hasScheduleOverlap(change, scheduleData.blocks, block.id))
     ) {
       onChangeBlock?.(change);
     }
@@ -273,9 +286,17 @@ function BlockSegment({
     event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
+    const rect = gridRef.current?.getBoundingClientRect();
     resize.current = {
       pointerId: event.pointerId,
       y: event.clientY,
+      day:
+        rect &&
+        rect.width > 0 &&
+        event.clientX >= rect.left &&
+        event.clientX < rect.right
+          ? Math.floor(((event.clientX - rect.left) / rect.width) * 7)
+          : null,
       edge,
       original: edge === "start" ? block.startMinutes : block.endMinutes,
       latest: {
@@ -291,8 +312,21 @@ function BlockSegment({
   function onResizeMove(event: PointerEvent<HTMLDivElement>) {
     const current = resize.current;
     if (!current || current.pointerId !== event.pointerId) return;
+    const rect = gridRef.current?.getBoundingClientRect();
+    const day =
+      current.day !== null &&
+      rect &&
+      rect.width > 0 &&
+      event.clientX >= rect.left &&
+      event.clientX < rect.right
+        ? Math.floor(((event.clientX - rect.left) / rect.width) * 7)
+        : current.day;
+    const dayOffset =
+      day !== null && current.day !== null ? day - current.day : 0;
     const steps = Math.round(
-      (((event.clientY - current.y) / height) * DAY_MINUTES) / stepMinutes,
+      (((event.clientY - current.y) / height) * DAY_MINUTES +
+        dayOffset * DAY_MINUTES) /
+        stepMinutes,
     );
     current.latest =
       steps === 0
@@ -309,7 +343,11 @@ function BlockSegment({
               steps * stepMinutes,
             stepMinutes,
           );
-    setPreview({ edge: current.edge, change: current.latest });
+    const valid =
+      !preventOverlaps ||
+      !hasScheduleOverlap(current.latest, scheduleData.blocks, block.id);
+    setPreview(valid ? { edge: current.edge, change: current.latest } : null);
+    onResizePreview(valid ? current.latest : null);
   }
 
   function onResizeEnd(event: PointerEvent<HTMLDivElement>, cancel: boolean) {
@@ -317,6 +355,7 @@ function BlockSegment({
     if (!current || current.pointerId !== event.pointerId) return;
     resize.current = null;
     setPreview(null);
+    onResizePreview(null);
     if (!cancel) emit(current.latest);
   }
 
@@ -353,6 +392,7 @@ function BlockSegment({
       data-dragging={isDragging || undefined}
       data-resizing={preview != null || undefined}
       data-preview-hidden={hasDropPreview || undefined}
+      data-resize-preview={resizePreview || undefined}
       style={{
         ...segmentVerticalStyle(shownStart, shownEnd),
         ...segmentHorizontalStyle(segment),
@@ -451,6 +491,7 @@ function WeekScheduleGridContent({
   timeLabelIntervalMinutes = 60,
   timeFormat = "24h",
   disabled = false,
+  preventOverlaps = false,
   contextName = "weekSchedule",
   activitiesPosition = "top",
   hours,
@@ -571,6 +612,19 @@ function WeekScheduleGridContent({
     block: ScheduleBlock;
     replacingId: string;
   } | null>(null);
+  const [resizePreview, setResizePreview] = useState<ScheduleChange | null>(
+    null,
+  );
+  const resizePreviewSegments = useMemo(() => {
+    if (!hasStartDate || !resizePreview) return [];
+    const current = blocks.find((item) => item.id === resizePreview.id);
+    if (!current) return [];
+    const changed = { ...current, ...resizePreview };
+    return makeSegments(
+      startDate,
+      blocks.map((item) => (item.id === changed.id ? changed : item)),
+    ).filter((segment) => segment.block === changed);
+  }, [hasStartDate, resizePreview, blocks, startDate]);
   const previewSegments = useMemo(() => {
     if (!hasStartDate || !dropPreview) return [];
 
@@ -688,7 +742,11 @@ function WeekScheduleGridContent({
 
   function handleDragMove(event: DragMoveEvent) {
     const placement = getDragPlacement(event);
-    if (placement?.kind !== "block") {
+    if (
+      placement?.kind !== "block" ||
+      (preventOverlaps &&
+        hasScheduleOverlap(placement.change, blocks, placement.change.id))
+    ) {
       setDropPreview(null);
     } else {
       setDropPreview({
@@ -702,9 +760,16 @@ function WeekScheduleGridContent({
     const placement = getDragPlacement(event);
     pointerCoordinatesRef.current = null;
     setDropPreview(null);
-    if (placement?.kind === "activity") {
+    if (
+      placement?.kind === "activity" &&
+      (!preventOverlaps || !hasScheduleOverlap(placement.change, blocks))
+    ) {
       onDropActivity?.(placement.change);
-    } else if (placement?.kind === "block") {
+    } else if (
+      placement?.kind === "block" &&
+      (!preventOverlaps ||
+        !hasScheduleOverlap(placement.change, blocks, placement.change.id))
+    ) {
       const current = blocks.find((item) => item.id === placement.change.id);
       if (
         current &&
@@ -848,46 +913,52 @@ function WeekScheduleGridContent({
                         scheduleData={scheduleData}
                         blockSlot={block}
                         onChangeBlock={onChangeBlock}
+                        gridRef={gridRef}
+                        preventOverlaps={preventOverlaps}
+                        resizePreview={resizePreview?.id === segment.block.id}
+                        onResizePreview={setResizePreview}
                         hasDropPreview={
                           hasDropPreview &&
                           dropPreview?.replacingId === segment.block.id
                         }
                       />
                     ))}
-                    {previewSegments.map((segment) => (
-                      <div
-                        key={segment.date}
-                        className={styles.dropPreview}
-                        data-schedule-preview=""
-                        data-date={segment.date}
-                        data-start-minutes={segment.startMinutes}
-                        data-end-minutes={segment.endMinutes}
-                        aria-hidden="true"
-                        style={{
-                          ...segmentHorizontalStyle(segment),
-                          ...segmentVerticalStyle(
-                            segment.startMinutes,
-                            segment.endMinutes,
-                          ),
-                          zIndex: segments.length + 2,
-                        }}
-                      >
-                        <MemoDataProvider
-                          name={contextName}
-                          data={{
-                            ...scheduleData,
-                            block: segment.block,
-                            segment,
-                            isDragging: true,
+                    {[...previewSegments, ...resizePreviewSegments].map(
+                      (segment) => (
+                        <div
+                          key={segment.date}
+                          className={styles.dropPreview}
+                          data-schedule-preview=""
+                          data-date={segment.date}
+                          data-start-minutes={segment.startMinutes}
+                          data-end-minutes={segment.endMinutes}
+                          aria-hidden="true"
+                          style={{
+                            ...segmentHorizontalStyle(segment),
+                            ...segmentVerticalStyle(
+                              segment.startMinutes,
+                              segment.endMinutes,
+                            ),
+                            zIndex: segments.length + 2,
                           }}
-                          deps={[scheduleData, segment]}
                         >
-                          <div className={styles.block}>
-                            {block ?? segment.block.id}
-                          </div>
-                        </MemoDataProvider>
-                      </div>
-                    ))}
+                          <MemoDataProvider
+                            name={contextName}
+                            data={{
+                              ...scheduleData,
+                              block: segment.block,
+                              segment,
+                              isDragging: !resizePreview,
+                            }}
+                            deps={[scheduleData, segment]}
+                          >
+                            <div className={styles.block}>
+                              {block ?? segment.block.id}
+                            </div>
+                          </MemoDataProvider>
+                        </div>
+                      ),
+                    )}
                   </Timeline>
                 </div>
               </div>
