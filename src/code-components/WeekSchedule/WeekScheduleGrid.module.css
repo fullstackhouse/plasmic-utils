@@ -192,6 +192,10 @@
   outline-offset: -1px;
 }
 
+.segment[data-resize-preview] {
+  opacity: 0;
+}
+
 .segment[data-preview-hidden] {
   visibility: hidden;
 }

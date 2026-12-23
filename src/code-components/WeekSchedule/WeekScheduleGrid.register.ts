@@ -50,6 +50,12 @@ export function registerWeekScheduleGrid(
         defaultValue: "24h",
       },
       disabled: { type: "boolean", defaultValue: false },
+      preventOverlaps: {
+        type: "boolean",
+        defaultValue: false,
+        description:
+          "Reject drops, moves and resizes that overlap another block, including across midnight.",
+      },
       contextName: {
         type: "string",
         defaultValue: "weekSchedule",

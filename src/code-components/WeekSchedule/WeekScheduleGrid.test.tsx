@@ -891,6 +891,201 @@ describe("WeekScheduleGrid", () => {
     expect(onDropActivity).not.toHaveBeenCalled();
   });
 
+  it.each(["activity", "block"] as const)(
+    "rejects a conflicting %s drop",
+    async (kind) => {
+      class TestPointerEvent extends MouseEvent {
+        pointerId = 1;
+        isPrimary = true;
+      }
+      vi.stubGlobal("PointerEvent", TestPointerEvent);
+      const onDropActivity = vi.fn();
+      const onChangeBlock = vi.fn();
+      render(
+        <WeekScheduleGrid
+          startDate="2026-01-05"
+          preventOverlaps
+          blocks={[
+            {
+              id: "moving",
+              date: "2026-01-05",
+              startMinutes: 60,
+              endMinutes: 120,
+            },
+            {
+              id: "occupied",
+              date: "2026-01-05",
+              startMinutes: 600,
+              endMinutes: 720,
+            },
+          ]}
+          activities={
+            <DraggableActivity activityTypeId="a">Activity</DraggableActivity>
+          }
+          onDropActivity={onDropActivity}
+          onChangeBlock={onChangeBlock}
+        />,
+      );
+      const source = screen.getByRole("button", {
+        name: kind === "activity" ? "Activity" : "Move block moving",
+      });
+      const start = kind === "activity" ? { x: 20, y: 12 } : { x: 150, y: 160 };
+      fireEvent.pointerDown(source, {
+        button: 0,
+        clientX: start.x,
+        clientY: start.y,
+      });
+      fireEvent.pointerMove(document, {
+        clientX: start.x + 10,
+        clientY: start.y + 10,
+      });
+      await waitFor(() =>
+        expect(source.getAttribute("aria-pressed")).toBe("true"),
+      );
+      fireEvent.pointerMove(document, { clientX: 150, clientY: 592 });
+      await waitFor(() =>
+        expect(document.querySelector("[data-schedule-over]")).toBeTruthy(),
+      );
+      expect(document.querySelector("[data-schedule-preview]")).toBeNull();
+      fireEvent.pointerUp(document, { clientX: 150, clientY: 592 });
+      await waitFor(() =>
+        expect(source.getAttribute("aria-pressed")).not.toBe("true"),
+      );
+      expect(onDropActivity).not.toHaveBeenCalled();
+      expect(onChangeBlock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects a conflicting keyboard resize but permits a touching endpoint", async () => {
+    const user = userEvent.setup();
+    const onChangeBlock = vi.fn();
+    const { rerender } = render(
+      <WeekScheduleGrid
+        startDate="2026-01-05"
+        preventOverlaps
+        onChangeBlock={onChangeBlock}
+        blocks={[
+          { id: "a", date: "2026-01-05", startMinutes: 60, endMinutes: 105 },
+          { id: "b", date: "2026-01-05", startMinutes: 120, endMinutes: 180 },
+        ]}
+      />,
+    );
+    screen.getByRole("spinbutton", { name: "Resize end of block a" }).focus();
+    await user.keyboard("[ArrowDown]");
+    expect(onChangeBlock).toHaveBeenCalledWith({
+      id: "a",
+      date: "2026-01-05",
+      startMinutes: 60,
+      endMinutes: 120,
+    });
+    onChangeBlock.mockClear();
+    rerender(
+      <WeekScheduleGrid
+        startDate="2026-01-05"
+        preventOverlaps
+        onChangeBlock={onChangeBlock}
+        blocks={[
+          { id: "a", date: "2026-01-05", startMinutes: 60, endMinutes: 120 },
+          { id: "b", date: "2026-01-05", startMinutes: 120, endMinutes: 180 },
+        ]}
+      />,
+    );
+    await user.keyboard("[ArrowDown]");
+    expect(onChangeBlock).not.toHaveBeenCalled();
+  });
+
+  it("extends a block into the next day by dragging its end handle", () => {
+    class TestPointerEvent extends MouseEvent {
+      pointerId = 1;
+    }
+    vi.stubGlobal("PointerEvent", TestPointerEvent);
+    const onChangeBlock = vi.fn();
+    render(
+      <WeekScheduleGrid
+        startDate="2026-01-05"
+        slotHeight={12}
+        preventOverlaps
+        onChangeBlock={onChangeBlock}
+        blocks={[
+          { id: "a", date: "2026-01-05", startMinutes: 1380, endMinutes: 1410 },
+        ]}
+      />,
+    );
+    const handle = screen.getByRole("spinbutton", {
+      name: "Resize end of block a",
+    });
+    Object.defineProperty(handle, "setPointerCapture", { value: vi.fn() });
+    fireEvent.pointerDown(handle, {
+      pointerId: 1,
+      button: 0,
+      clientX: 150,
+      clientY: 1228,
+    });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 250, clientY: 148 });
+    const previews = document.querySelectorAll<HTMLElement>(
+      "[data-schedule-preview]",
+    );
+    expect(
+      Array.from(previews, (item) => [
+        item.dataset.date,
+        item.dataset.startMinutes,
+        item.dataset.endMinutes,
+      ]),
+    ).toEqual([
+      ["2026-01-05", "1380", "1440"],
+      ["2026-01-06", "0", "60"],
+    ]);
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 250, clientY: 148 });
+    expect(onChangeBlock).toHaveBeenCalledWith({
+      id: "a",
+      date: "2026-01-05",
+      startMinutes: 1380,
+      endMinutes: 1500,
+    });
+  });
+
+  it("rejects an extension into an occupied time on the next day", () => {
+    class TestPointerEvent extends MouseEvent {
+      pointerId = 1;
+    }
+    vi.stubGlobal("PointerEvent", TestPointerEvent);
+    const onChangeBlock = vi.fn();
+    render(
+      <WeekScheduleGrid
+        startDate="2026-01-05"
+        slotHeight={12}
+        preventOverlaps
+        onChangeBlock={onChangeBlock}
+        blocks={[
+          { id: "a", date: "2026-01-05", startMinutes: 1380, endMinutes: 1410 },
+          { id: "b", date: "2026-01-06", startMinutes: 30, endMinutes: 90 },
+        ]}
+      />,
+    );
+    const handle = screen.getByRole("spinbutton", {
+      name: "Resize end of block a",
+    });
+    Object.defineProperty(handle, "setPointerCapture", { value: vi.fn() });
+    fireEvent.pointerDown(handle, {
+      pointerId: 1,
+      button: 0,
+      clientX: 150,
+      clientY: 1228,
+    });
+    fireEvent.pointerMove(handle, {
+      pointerId: 1,
+      clientX: 250,
+      clientY: 148,
+    });
+    expect(document.querySelector("[data-schedule-preview]")).toBeNull();
+    fireEvent.pointerUp(handle, {
+      pointerId: 1,
+      clientX: 250,
+      clientY: 148,
+    });
+    expect(onChangeBlock).not.toHaveBeenCalled();
+  });
+
   it("emits a snapped resize only when the pointer is released", () => {
     class TestPointerEvent extends MouseEvent {
       pointerId: number;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   dayNumber,
   getDailyTotals,
+  hasScheduleOverlap,
   makeSegments,
   moveBlock,
   ScheduleBlock,
@@ -9,6 +10,31 @@ import {
 } from "./schedule";
 
 describe("week schedule calculations", () => {
+  it("detects overlaps across midnight while allowing touching endpoints and excluding the source", () => {
+    const blocks = [
+      {
+        id: "overnight",
+        date: "2026-12-23",
+        startMinutes: 1380,
+        endMinutes: 1500,
+      },
+      { id: "next", date: "2026-12-24", startMinutes: 120, endMinutes: 180 },
+    ];
+    expect(
+      hasScheduleOverlap(
+        { date: "2026-12-24", startMinutes: 30, endMinutes: 90 },
+        blocks,
+      ),
+    ).toBe(true);
+    expect(
+      hasScheduleOverlap(
+        { date: "2026-12-24", startMinutes: 60, endMinutes: 120 },
+        blocks,
+      ),
+    ).toBe(false);
+    expect(hasScheduleOverlap(blocks[0], blocks, "overnight")).toBe(false);
+  });
+
   it("uses the written date of ISO date-times without timezone conversion", () => {
     for (const date of [
       "2026-01-05T00:00:00",
