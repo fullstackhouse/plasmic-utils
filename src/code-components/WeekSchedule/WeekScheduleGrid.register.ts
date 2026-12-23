@@ -132,6 +132,18 @@ export function registerWeekScheduleGrid(
         description:
           "Called with id, date, startMinutes and endMinutes after a move or resize.",
       },
+      onBlockClick: {
+        type: "eventHandler",
+        argTypes: [{ name: "block", type: "object" }],
+        description:
+          "Click an editable block or press Enter to receive the full current block, including any custom data.",
+      },
+      onCalendarClick: {
+        type: "eventHandler",
+        argTypes: [],
+        description:
+          "Called when clicking the calendar outside activity blocks. Use to clear the selected block.",
+      },
       className: { type: "class" },
       style: { type: "object", advanced: true },
     },

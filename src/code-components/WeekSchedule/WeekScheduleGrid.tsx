@@ -89,6 +89,8 @@ export interface WeekScheduleGridProps {
     endMinutes: number;
   }) => void;
   onChangeBlock?: (change: ScheduleChange) => void;
+  onBlockClick?: (block: ScheduleBlock) => void;
+  onCalendarClick?: () => void;
   className?: string;
   style?: CSSProperties;
 }
@@ -179,6 +181,7 @@ function BlockSegment({
   scheduleData,
   blockSlot,
   onChangeBlock,
+  onBlockClick,
   hasDropPreview,
   gridRef,
   preventOverlaps,
@@ -193,6 +196,7 @@ function BlockSegment({
   scheduleData: WeekScheduleData;
   blockSlot: ReactNode;
   onChangeBlock?: (change: ScheduleChange) => void;
+  onBlockClick?: (block: ScheduleBlock) => void;
   hasDropPreview: boolean;
   gridRef: React.RefObject<HTMLDivElement>;
   preventOverlaps: boolean;
@@ -389,6 +393,7 @@ function BlockSegment({
     <div
       ref={setNodeRef}
       className={styles.segment}
+      data-schedule-segment=""
       data-dragging={isDragging || undefined}
       data-resizing={preview != null || undefined}
       data-preview-hidden={hasDropPreview || undefined}
@@ -408,6 +413,24 @@ function BlockSegment({
         <div
           {...attributes}
           {...listeners}
+          onClick={
+            onBlockClick && !isDisabled && !isDragging
+              ? () => onBlockClick(block)
+              : undefined
+          }
+          onKeyDownCapture={(event) => {
+            if (
+              onBlockClick &&
+              !isDisabled &&
+              !isDragging &&
+              event.target === event.currentTarget &&
+              event.key === "Enter"
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              if (!event.repeat) onBlockClick(block);
+            }
+          }}
           aria-label={
             isDisabled
               ? `Block ${blockLabel} (non-editable)`
@@ -508,6 +531,8 @@ function WeekScheduleGridContent({
   total,
   onDropActivity,
   onChangeBlock,
+  onBlockClick,
+  onCalendarClick,
   className,
   style,
 }: Omit<WeekScheduleGridProps, "startDate"> & { startDate?: string }) {
@@ -831,7 +856,18 @@ function WeekScheduleGridContent({
               {hours}
               {activities}
             </div>
-            <div className={styles.calendar}>
+            <div
+              className={styles.calendar}
+              onClick={(event) => {
+                if (
+                  !disabled &&
+                  event.target instanceof Element &&
+                  !event.target.closest("[data-schedule-segment]")
+                ) {
+                  onCalendarClick?.();
+                }
+              }}
+            >
               <div className={styles.headers}>
                 {headerRow(dayHeader, (date) => date)}
                 {rotationHeader != null &&
@@ -913,6 +949,7 @@ function WeekScheduleGridContent({
                         scheduleData={scheduleData}
                         blockSlot={block}
                         onChangeBlock={onChangeBlock}
+                        onBlockClick={onBlockClick}
                         gridRef={gridRef}
                         preventOverlaps={preventOverlaps}
                         resizePreview={resizePreview?.id === segment.block.id}

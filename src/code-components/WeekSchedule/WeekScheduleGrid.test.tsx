@@ -701,6 +701,88 @@ describe("WeekScheduleGrid", () => {
     });
   });
 
+  it("selects the full current block from either overnight segment without starting a drag", async () => {
+    const user = userEvent.setup();
+    const onBlockClick = vi.fn();
+    const block = {
+      id: "night",
+      date: "2026-01-05",
+      startMinutes: 1380,
+      endMinutes: 1500,
+      activityTypeId: "2",
+      timesheet: { rotationId: 77927, siteId: 0 },
+    };
+    render(
+      <WeekScheduleGrid
+        startDate={block.date}
+        blocks={[block]}
+        block={<span>Night shift</span>}
+        onBlockClick={onBlockClick}
+      />,
+    );
+    await user.click(screen.getAllByText("Night shift")[1]);
+    expect(onBlockClick).toHaveBeenCalledWith(expect.objectContaining(block));
+    const first = screen.getAllByRole("button", {
+      name: "Move block night",
+    })[0];
+    first.focus();
+    await user.keyboard("[Enter]");
+    expect(first.getAttribute("aria-pressed")).not.toBe("true");
+    expect(onBlockClick).toHaveBeenCalledTimes(2);
+    await user.keyboard("[Space][Escape]");
+    expect(onBlockClick).toHaveBeenCalledTimes(2);
+  });
+
+  it("clears selection only for calendar clicks outside blocks and the sidebar", async () => {
+    const user = userEvent.setup();
+    const onCalendarClick = vi.fn();
+    const date = "2026-01-05";
+    const { container } = render(
+      <WeekScheduleGrid
+        startDate={date}
+        blocks={[{ id: "a", date, startMinutes: 60, endMinutes: 120 }]}
+        block={<span>Shift</span>}
+        activities={<button>Edit controls</button>}
+        onCalendarClick={onCalendarClick}
+      />,
+    );
+    await user.click(screen.getByText("Shift"));
+    await user.click(screen.getByText("Edit controls"));
+    expect(onCalendarClick).not.toHaveBeenCalled();
+    await user.click(container.querySelector("[data-schedule-grid]")!);
+    await user.click(screen.getByText(date));
+    expect(onCalendarClick).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores clicks on read-only blocks and disabled grids", async () => {
+    const user = userEvent.setup();
+    const onBlockClick = vi.fn();
+    const block = {
+      id: "a",
+      date: "2026-01-05",
+      startMinutes: 60,
+      endMinutes: 120,
+    };
+    const { rerender } = render(
+      <WeekScheduleGrid
+        startDate={block.date}
+        blocks={[{ ...block, editable: false }]}
+        onBlockClick={onBlockClick}
+      />,
+    );
+    await user.click(screen.getByText("a"));
+    rerender(
+      <WeekScheduleGrid
+        startDate={block.date}
+        blocks={[block]}
+        disabled
+        onBlockClick={onBlockClick}
+      />,
+    );
+    await user.click(screen.getByText("a"));
+    expect(onBlockClick).not.toHaveBeenCalled();
+  });
+
   it("does not allow a read-only overnight block to move or resize", async () => {
     const user = userEvent.setup();
     const onChangeBlock = vi.fn();

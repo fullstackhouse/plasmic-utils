@@ -17,6 +17,8 @@
 .root[data-activities-position="right"] .sidebar {
   position: sticky;
   top: 12px;
+  /* Keep inline Hours and Activities tooltips above the sticky calendar headers. */
+  z-index: 3;
   align-self: flex-start;
 }
 
